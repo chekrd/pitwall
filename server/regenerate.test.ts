@@ -58,7 +58,7 @@ function setup(o: { run?: (r: RegenerateRun, release: Promise<void>) => Promise<
       run.log('{"type":"assistant"}');
       writeModel(run.cwd, REGENERATED_MODEL);
     },
-    changed: () => void changes++,
+    changed: () => { changes++; },
   });
   return { r, dir, billing, web, copy, changed, bare, webTask, runs, release, changes: () => changes };
 }

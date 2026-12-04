@@ -43,7 +43,7 @@ function world(s: Session, { hold = false, pressFails, clearedMs }: { hold?: boo
       pressed.push(strokes);
       if (pressFails) throw pressFails;
     },
-    notify: () => void notified++,
+    notify: () => { notified++; },
     decided: (id) => void decided.push(id),
     isCommand: async (_s, text) => text.startsWith('!') || ['/review', '/rpi:rpi'].includes(text.split(' ')[0]),
     checkUploads: async (files) => (files as string[] | undefined) ?? [],

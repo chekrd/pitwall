@@ -26,7 +26,7 @@ function outbox(t: TestContext) {
   let changes = 0;
   const box = createOutbox<string>({
     post: (out) => new Promise((ok, fail) => posts.push({ out, ok: () => ok(undefined), fail })),
-    onChange: () => void changes++,
+    onChange: () => { changes++; },
   });
   const tick = (ms: number) => t.mock.timers.tick(ms);
   const states = () => box.items().map((i) => i.state);

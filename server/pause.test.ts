@@ -14,7 +14,7 @@ function setup() {
     escape: async (id) => void calls.push(`esc ${id}`),
     type: async (id, text) => void calls.push(`type ${id} ${text === PAUSE_PROMPT ? 'pause' : text}`),
     mark: (id, i) => void marked.set(id, i),
-    safe: () => void safe++,
+    safe: () => { safe++; },
     now: () => clock,
   });
   return { p, calls, marked, safe: () => safe, tick: (ms: number) => (clock += ms) };

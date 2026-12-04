@@ -13,7 +13,7 @@ test("a round's answers are kept by decision, a reload and a closed window too, 
   const storage = memory();
   const answers = createRoundAnswers(storage);
   let heard = 0;
-  const off = answers.subscribe(() => void heard++);
+  const off = answers.subscribe(() => { heard++; });
   assert.deepEqual(answers.of('r:a'), {});
   assert.equal(answers.of('r:a'), answers.of(null), 'no answers is the same object each time');
   answers.set('r:a', { Q1: own('phone') });

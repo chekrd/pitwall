@@ -14,7 +14,7 @@ function gate() {
 
 test('the tasks show as clearing while the removal runs, and not after', async () => {
   let changes = 0;
-  const c = clearings(() => void changes++);
+  const c = clearings(() => { changes++; });
   const g = gate();
   const run = c.run('/wt/a', ['t1', 't2'], () => g.done);
   assert.deepEqual([c.of('t1'), c.of('t2').clearing, c.of('t3').clearing], [{ clearing: true, clearError: null }, true, false]);
@@ -38,7 +38,7 @@ test('a second clear of the same path waits for the running one instead of remov
   assert.equal(settled, false, 'the second waits for the first');
   g.open();
   await Promise.all([first, second]);
-  await c.run('/wt/a', ['t1'], async () => void started++);
+  await c.run('/wt/a', ['t1'], async () => { started++; });
   assert.equal(started, 2, 'a clear after the first finished runs again');
 });
 
