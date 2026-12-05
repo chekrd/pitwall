@@ -482,6 +482,31 @@ export const taskPage: Check[] = [
     },
   },
   {
+    name: 'P4.9.pr-renamed-id a PR opened with az --query naming its id "id" shows its number and links to it, instead of opening PR',
+    async run({ page, mock }) {
+      const at = Date.now() - 600_000;
+      const time = (n: number) => new Date(at + n * 1000).toISOString();
+      const command = "cat > pr.md <<'EOF'\nUpdates the search.\nEOF\naz repos pr create --org https://dev.azure.com/acme --project Shop --repository storefront --source-branch search-typos --target-branch main --title \"Typo-tolerant search\" --description \"$(cat pr.md)\" --query \"{id:pullRequestId,status:status}\" -o json";
+      const stdout = '{\n  "id": 4127,\n  "status": "active"\n}';
+      await mock.post('/mock/transcript', {
+        id: 's-search',
+        remote: 'git@ssh.dev.azure.com:v3/acme/Shop/storefront',
+        entries: [
+          { type: 'user', uuid: 'u-1', timestamp: time(1), origin: { kind: 'human' }, message: { role: 'user', content: 'Open a PR for it' } },
+          { type: 'assistant', uuid: 'a-1', timestamp: time(2), message: { role: 'assistant', model: 'claude-opus-5-5', content: [{ type: 'tool_use', id: 'c-pr', name: 'Bash', input: { command } }] } },
+          { type: 'user', uuid: 'u-2', timestamp: time(3), toolUseResult: { stdout, stderr: '' }, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'c-pr', content: stdout }] } },
+          { type: 'assistant', uuid: 'a-2', timestamp: time(4), message: { role: 'assistant', model: 'claude-opus-5-5', stop_reason: 'end_turn', content: [{ type: 'text', text: 'PR 4127 is open.' }] } },
+        ],
+      });
+      await openFromWall(page, mock, 's-search');
+      const chip = await page.until('the PR chip', () => {
+        const c = document.querySelector('#task-sheet header [data-state][data-label]');
+        return c && [c.textContent, c.getAttribute('href')];
+      });
+      assert.deepEqual(chip, ['PR 4127 · checks pending', 'https://dev.azure.com/acme/Shop/_git/storefront/pullrequest/4127']);
+    },
+  },
+  {
     name: 'P4.9.conversation-long a long transcript opens on its last prompt with the replies near it drawn as Markdown and the far ones as written; scrolled up, the earliest is drawn as Markdown too, and the last prompt stays where it was until then',
     async run({ holds, page, mock }) {
       const now = Date.now();

@@ -552,8 +552,9 @@ async function prFlows(entries: Record<string, any>[]): Promise<{ flows: PrRead[
       if (b.type !== 'tool_result') continue;
       const text = resultText(entry, b);
       const created = creators.get(b.tool_use_id);
-      // Without its JSON, the output is az's id reduced by --query or a script, first on its first line.
-      const id = created && Number(text.match(/"pullRequestId":\s*(\d+)/)?.[1] ?? text.match(/^\s*(\d+)\b/)?.[1]);
+      // Without az's full JSON, its id is renamed "id" by a --query such as {id:pullRequestId}, or reduced by --query or a
+      // script to the first number on the first line.
+      const id = created && Number(text.match(/"pullRequestId":\s*(\d+)/)?.[1] ?? text.match(/"id":\s*(\d+)/)?.[1] ?? text.match(/^\s*(\d+)\b/)?.[1]);
       if (created && id) {
         const repository = created.repository ?? text.match(/"repository":\s*\{[^{}]*?"name":\s*"([^"]+)"/)?.[1] ?? null;
         const f = created.id === null && !flows.some((o) => o.id === id) ? created : withId(id, entry.timestamp);

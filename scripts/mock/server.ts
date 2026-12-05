@@ -48,7 +48,7 @@ import type { TerminalNotice, WorktreeLoss } from '../../server/removal.ts';
 import { looseFiles } from '../../server/looseFiles.ts';
 import { ownCheckouts } from '../../server/checkouts.ts';
 import type { FolderView, RepoView } from '../../server/workspace.ts';
-import { prefixRenames } from '../../server/git.ts';
+import { prefixRenames, pullRequestUrlOf } from '../../server/git.ts';
 import { refuseLive } from '../isolate.ts';
 import { addFromTemplate, artifactPage, COMMANDS, DELETE_LOSS, PROJECT_COMMANDS, TEMPLATES, worktreeRootOf, type Template } from './fixtures.ts';
 import { scenarios, type Flag, type Scenario } from './scenarios.ts';
@@ -1284,7 +1284,8 @@ route('POST', '/mock/patch', ({ body }) => {
   push();
   return s;
 });
-// A task whose latest reply and conversation the server's own code reads from a transcript of these entries.
+// A task whose latest reply, conversation and PRs the server's own code reads from a transcript of these entries; a PR's
+// link is made from body.remote, as the server makes it from the worktree's origin.
 route('POST', '/mock/transcript', async ({ body }) => {
   const s = must(body.id);
   const file = join(HOME, 'transcripts', `${s.conversation}.jsonl`);
@@ -1292,7 +1293,8 @@ route('POST', '/mock/transcript', async ({ body }) => {
   await writeFile(file, body.entries.map((e: unknown) => `${JSON.stringify(e)}\n`).join(''));
   transcripts.set(s.id, file);
   const meta = (await fileMeta(file))!;
-  merge(s, { lastMessage: meta.lastMessage, lastPrompt: meta.lastPrompt, unanswered: meta.unanswered });
+  const prs = meta.prs.map((pr) => ({ id: pr.id, result: pr.result, watching: pr.watching, at: pr.at, url: pr.id && body.remote ? pullRequestUrlOf(body.remote, pr.id) : null, repo: null }));
+  merge(s, { lastMessage: meta.lastMessage, lastPrompt: meta.lastPrompt, unanswered: meta.unanswered, prs });
   push();
   return s;
 });

@@ -393,6 +393,15 @@ test('a PR created after a heredoc, its id reduced to a line by a script', async
   assert.deepEqual(m.prs.map(({ id, repository }) => ({ id, repository })), [{ id: 23893, repository: 'client' }]);
 });
 
+test('a PR whose id az --query renamed to "id"', async () => {
+  const m = await meta([
+    prompt('open a PR'),
+    assistant([toolUse('c', 'Bash', { command: 'az repos pr create --repository client --title x --query "{id:pullRequestId,status:status}" -o json' })]),
+    toolResult('c', '{\n  "id": 4127,\n  "status": "active"\n}'),
+  ]);
+  assert.deepEqual(m.prs.map(({ id, repository }) => ({ id, repository })), [{ id: 4127, repository: 'client' }]);
+});
+
 test('a watcher still running in the background keeps watching', async () => {
   const m = await meta([
     prompt('ship it'),
