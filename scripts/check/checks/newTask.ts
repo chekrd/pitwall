@@ -126,23 +126,23 @@ export const newTask: Check[] = [
       await page.goto(`${mock.url}/`);
       await page.until('the tiles', tiles);
 
-      await mock.post('/mock/worktree-hold', {});
+      await mock.post('/mock/start-hold', {});
       await create('behind-card', 'Work behind the card');
       await page.until('New task closed and the task open while the worktree is held', () => !document.querySelector('#new-task[open]') && document.querySelector('#task-sheet h2')?.textContent === 'behind-card');
       const held = await page.until('the first step', () => document.querySelector('#task-sheet [data-ux-section="working"]')?.textContent);
       assert.match(held, /Setting up the task.*Creating the worktree/);
       assert.equal(await page.eval(() => !!document.querySelector('#task-sheet [data-ux-section="message box"], #task-sheet [aria-label="Session actions"], #task-sheet [data-clear]')), false, 'nothing to press until Claude is there');
       await shot('new-task-behind-card');
-      await mock.post('/mock/worktree-release', {});
+      await mock.post('/mock/start-release', {});
       await page.until('Claude at work', () => /Claude is working/.test(document.querySelector('#task-sheet [data-ux-section="working"]')?.textContent ?? ''));
       await page.until('the box and the menu back', () => !!document.querySelector('#task-sheet [data-ux-section="message box"]') && !!document.querySelector('#task-sheet [aria-label="Session actions"]'));
       await page.click('#task-sheet button[aria-label^="Back to"]');
       await page.until('the Wall', () => !document.querySelector('#task-sheet') && location.pathname === '/');
 
-      await mock.post('/mock/worktree-hold', {});
+      await mock.post('/mock/start-hold', {});
       await create('wont-come', 'Keep this prompt', true);
       await page.until('its sheet', () => document.querySelector('#task-sheet h2')?.textContent === 'wont-come');
-      await mock.post('/mock/worktree-release', { error: 'git wt: origin cannot be reached' });
+      await mock.post('/mock/start-release', { error: 'git wt: origin cannot be reached' });
       const told = await page.until('the failure on the task', () => document.querySelector('#task-sheet [data-start-failed]')?.textContent);
       assert.match(told, /did not start.*origin cannot be reached/);
       assert.match((await page.eval(toastsOf, 'error'))![0].text, /wont-come did not start: git wt: origin cannot be reached/);
@@ -155,6 +155,47 @@ export const newTask: Check[] = [
       assert.equal((await mock.get('/api/state')).sessions.some((s: { title: string | null }) => s.title === 'wont-come'), false);
       await page.eval(() => document.querySelector('dialog#new-task textarea')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
       await page.until('the same task, this time at work', () => document.querySelector('#task-sheet h2')?.textContent === 'wont-come' && /Claude is working/.test(document.querySelector('#task-sheet [data-ux-section="working"]')?.textContent ?? ''));
+    },
+  },
+  {
+    name: 'P4.10.folder-background Create on a folder of repos closes New task and opens the task at once while its main checkouts are pulled, with nothing to press; Claude takes over when they are done. One that fails to start goes back to New task with the folder, name and prompt sent',
+    expectedErrors: [/did not start/],
+    async run({ page, mock, shot }) {
+      const create = async (name: string, prompt: string) => {
+        await openNewTask(page);
+        await page.type(prompt);
+        await pickRepo(page, 'code');
+        await page.until('the folder picked', () => document.querySelector('#new-task button[aria-haspopup="listbox"] strong')?.textContent === 'code');
+        await page.click('dialog#new-task input[placeholder="fix-login-redirect"]');
+        await page.type(name);
+        await page.click('dialog#new-task button[type="submit"]');
+      };
+      await page.goto(`${mock.url}/`);
+      await page.until('the tiles', tiles);
+
+      await mock.post('/mock/start-hold', {});
+      await create('pull-behind', 'Work across the repos');
+      await page.until('New task closed and the task open while the main checkouts are pulled', () => !document.querySelector('#new-task[open]') && document.querySelector('#task-sheet h2')?.textContent === 'pull-behind');
+      const held = await page.until('the first step', () => document.querySelector('#task-sheet [data-ux-section="working"]')?.textContent);
+      assert.match(held, /Setting up the task.*Bringing the main checkouts up to date/);
+      assert.equal(await page.eval(() => !!document.querySelector('#task-sheet [data-ux-section="message box"], #task-sheet [aria-label="Session actions"], #task-sheet [data-clear]')), false, 'nothing to press until Claude is there');
+      await shot('new-task-folder-pulling');
+      await mock.post('/mock/start-release', {});
+      await page.until('Claude at work', () => /Claude is working/.test(document.querySelector('#task-sheet [data-ux-section="working"]')?.textContent ?? ''));
+      await page.until('the box and the menu back', () => !!document.querySelector('#task-sheet [data-ux-section="message box"]') && !!document.querySelector('#task-sheet [aria-label="Session actions"]'));
+
+      await mock.post('/mock/start-hold', {});
+      await create('pull-fails', 'Keep this folder prompt');
+      await page.until('its sheet', () => document.querySelector('#task-sheet h2')?.textContent === 'pull-fails');
+      await mock.post('/mock/start-release', { error: 'the task folder could not be written' });
+      await page.until('the failure on the task', () => /did not start.*could not be written/.test(document.querySelector('#task-sheet [data-start-failed]')?.textContent ?? ''));
+      await page.click('#task-sheet [data-start-failed] button', 'Back to New task');
+      await page.until('New task again', () => !!document.querySelector('#new-task[open]') && !document.querySelector('#task-sheet'));
+      assert.deepEqual(await page.eval(() => [
+        document.querySelector('#new-task button[aria-haspopup="listbox"] strong')?.textContent,
+        document.querySelector<HTMLTextAreaElement>('dialog#new-task textarea')!.value,
+        document.querySelector<HTMLInputElement>('dialog#new-task input[placeholder="fix-login-redirect"]')!.value,
+      ]), ['code', 'Keep this folder prompt', 'pull-fails']);
     },
   },
   {

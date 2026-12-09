@@ -47,8 +47,9 @@ export const startFolderTask = async ({ prompt = '', model = '', effort = '', ..
   inBackground(await startTask({ kind: 'folder', ...body, prompt, model, effort }));
 
 // A task across a folder of repos starts in an empty task folder; Claude opens a worktree in each repo it changes.
-// A new worktree fetches from origin, which takes seconds, so that task starts with its card up and `ready` still to
-// come. What New task can be told right away it is told here, in the form.
+// A new worktree fetches from origin and a task folder's main checkouts are pulled from it, which takes seconds, so
+// either task starts with its card up and `ready` still to come. What New task can be told right away it is told
+// here, in the form.
 async function startTask(req: NewTask) {
   const { model, effort } = chosenModel(req);
   const name = req.name.trim();
@@ -66,10 +67,11 @@ async function startTask(req: NewTask) {
     const path = await makeTaskFolder(req.folder, name);
     const { model: fallback, real, effortOf } = await resolve(req.folder);
     const running = model ? real(model) : fallback;
-    const sessionId = await S.startClaude({
+    const request = { folder: req.folder, name, prompt: req.prompt ?? '', files, model: req.model ?? '', effort: req.effort ?? '', workflow: req.workflow };
+    const { id, ready } = S.startAfter({
       repoId: null, worktree: path, prompt, title: name, model, effort, running: { model: running, effort: effort ?? effortOf(running) }, scheduled: req.scheduled,
-    });
-    return { path, sessionId, ready: Promise.resolve() };
+    }, request, 'Bringing the main checkouts up to date');
+    return { path, sessionId: id, ready };
   }
   const repo = repoView(req.repoId);
   if (!repo) throw new Error('unknown repo');

@@ -168,10 +168,10 @@ export interface Interrupted {
   menu: Menu | null;
 }
 
-// A task whose worktree is being made behind its card, Claude not yet started; `request` is what New task sent, kept so
-// that a task that failed to start can go back to the form.
+// A task being set up behind its card (its worktree made, or its main checkouts pulled), Claude not yet started;
+// `request` is what New task sent, kept so that a task that failed to start can go back to the form.
 export interface Starting {
-  request: { repoId: number; name: string; branch: string; path: string; prompt: string; files: string[]; model: string; effort: string; workflow?: 'rpi' | undefined };
+  request: ({ repoId: number; branch: string; path: string } | { folder: string }) & { name: string; prompt: string; files: string[]; model: string; effort: string; workflow?: 'rpi' | undefined };
   error: string | null;
 }
 

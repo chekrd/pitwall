@@ -39,7 +39,7 @@ export const ERROR_LINES = {
 
 export const hintOf = (s: Session, shown: Shown) =>
   failedToStart(s) ? 'Claude never started; the task\'s page says why and takes you back to New task'
-  : s.starting ? 'Pitwall is fetching from origin and making the worktree; Claude starts as soon as it is there'
+  : s.starting ? (s.repoId === null ? 'Pitwall is bringing the main checkouts up to date from origin; Claude starts as soon as they are' : 'Pitwall is fetching from origin and making the worktree; Claude starts as soon as it is there')
   : stoppedOnError(s, shown) ? "Claude's turn ended on an API error instead of a reply; the task's page says what to do" : STATE_HINTS[shown];
 
 const prLabels: Record<string, string> = {

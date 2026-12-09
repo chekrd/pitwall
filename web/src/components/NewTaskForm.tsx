@@ -160,7 +160,7 @@ function clearAttached() {
   editDraft(ATTACHED, () => ({ text: '', files: [] }));
 }
 
-export function openNewTask(preset?: { repoId: number; name: string; prompt: string; branch?: string; path?: string; model?: string; effort?: string; workflow?: Fields['workflow'] }) {
+export function openNewTask(preset?: ({ repoId: number } | { folder: string }) & { name: string; prompt: string; branch?: string; path?: string; model?: string; effort?: string; workflow?: Fields['workflow'] }) {
   const dialog = document.getElementById(DIALOG) as HTMLDialogElement | null;
   if (!dialog) return;
   if (preset) edit({ folder: null, existing: false, branch: '', path: '', ...preset, more: fields.more || !!preset.branch || !!preset.path });

@@ -19,7 +19,7 @@ import {
   actionBodies, bodies, isAction, type ActionHandlers, type ActionInput, type Responses, type Route, type RouteInput, type Snapshot, type State,
 } from '../../server/contract.ts';
 import type { FullDiff, Upstream } from '../../server/git.ts';
-import type { Session } from '../../server/db.ts';
+import type { Session, Starting } from '../../server/db.ts';
 import { checkDecision, DECLINED, Refusal } from '../../server/decision.ts';
 import { failure, NotPermitted, type Keystroke } from '../../server/ghostty.ts';
 import { handOver, taskOf } from '../../server/handover.ts';
@@ -139,8 +139,9 @@ let typingMs = TYPING_MS;
 const uxEvents: (UxEvent & { page: string })[] = [];
 let failNext: { error: string; code?: string } | null = null;
 let delayMs = 0;
-// While held, a new worktree waits as a fetch from origin would, until /mock/worktree-release lets it finish or fail.
-let worktreeHold: { done: Promise<void>; release: (error?: string) => void } | null = null;
+// While held, what a task does before Claude starts (a new worktree fetching from origin, a folder task pulling its main
+// checkouts) waits, until /mock/start-release lets it finish or fail.
+let startHold: { done: Promise<void>; release: (error?: string) => void } | null = null;
 // While held, a Clear task waits as a large worktree's removal would, until /mock/clear-release lets it finish or fail.
 let clearHold: { done: Promise<void>; release: (error?: string) => void } | null = null;
 let dropUntil = 0;
@@ -936,6 +937,29 @@ api('GET /api/repos/:id/models', ({ params }) => {
   mustRepo(Number(params[0]));
   return MODELS;
 });
+// As the server's startAfter: the task is up at once and Claude starts when `prepare` is done; while the start is held,
+// it shows its first step until /mock/start-release.
+function startAfter(sessionId: string, request: Starting['request'], step: string, prepare = () => {}) {
+  const { status, activity } = find(sessionId)!;
+  const finish = () => {
+    prepare();
+    update(sessionId, { starting: null, status, activity });
+  };
+  const fail = (err: unknown) => {
+    update(sessionId, { status: 'exited', activity: null, starting: { request, error: (err as Error).message } });
+  };
+  if (startHold) {
+    update(sessionId, { status: 'working', activity: { step, since: Date.now() }, starting: { request, error: null } });
+    void startHold.done.then(finish).catch(fail);
+    return;
+  }
+  try {
+    finish();
+  } catch (err) {
+    fail(err);
+  }
+}
+
 // As the server's startTask: what New task posts, and what a schedule starts when due.
 function startTask(req: TaskRequest & { name: string; scheduled?: Scheduled }) {
   const model = MODELS.models[req.model ?? ''] ?? req.model;
@@ -945,13 +969,16 @@ function startTask(req: TaskRequest & { name: string; scheduled?: Scheduled }) {
   if (req.workflow === 'rpi' && req.kind === 'repo' && req.existingBranch) throw new Error(RPI_NEEDS_WORKTREE);
   const rpi = rpiInvocation(req.kind === 'folder' ? COMMANDS : commandsOfRepo(req.repoId));
   const first = (branch: string) => (req.workflow === 'rpi' ? rpiPrompt(text, `${RPI_DIR}/${taskDirName(branch, name)}`, rpi) : text);
+  const sent = { name, prompt: req.prompt ?? '', files: req.files ?? [], model: req.model ?? '', effort: req.effort ?? '', workflow: req.workflow };
   if (req.kind === 'folder') {
     const folder = folders().find((f) => f.path === req.folder);
     if (!folder) throw new Error('unknown folder');
     if (!name) throw new Error('name is required');
     const path = `${folder.path}/worktrees/${name}`;
     if (state.sessions.some((s) => s.worktree === path) || taskWorktrees(path).length) throw new Error(`${path} already exists; pick another name`);
-    return { path, sessionId: startSession(null, path, { title: name, prompt: first(name), model, effort, scheduled: req.scheduled }) };
+    const sessionId = startSession(null, path, { title: name, prompt: first(name), model, effort, scheduled: req.scheduled });
+    startAfter(sessionId, { folder: folder.path, ...sent }, 'Bringing the main checkouts up to date');
+    return { path, sessionId };
   }
   const repo = mustRepo(req.repoId);
   const claude = { model, effort, scheduled: req.scheduled };
@@ -967,25 +994,7 @@ function startTask(req: TaskRequest & { name: string; scheduled?: Scheduled }) {
   if (branch.includes('..')) throw new Error(`${branch} cannot name a branch`);
   const path = wanted || `${repo.defaultWorktreeRoot}/${name.replaceAll('/', '-')}/${repo.name}`;
   const sessionId = startSession(repo.id, path, { ...claude, prompt: first(branch), title: name });
-  const { status, activity } = find(sessionId)!;
-  const request = { repoId: repo.id, name, branch: req.branch?.trim() ?? '', path: req.path ?? '', prompt: req.prompt ?? '', files: req.files ?? [], model: req.model ?? '', effort: req.effort ?? '', workflow: req.workflow };
-  const finish = () => {
-    addWorktree(repo, req);
-    update(sessionId, { starting: null, status, activity });
-  };
-  const fail = (err: unknown) => {
-    update(sessionId, { status: 'exited', activity: null, starting: { request, error: (err as Error).message } });
-  };
-  if (worktreeHold) {
-    update(sessionId, { status: 'working', activity: { step: 'Creating the worktree', since: Date.now() }, starting: { request, error: null } });
-    void worktreeHold.done.then(finish).catch(fail);
-    return { path, sessionId };
-  }
-  try {
-    finish();
-  } catch (err) {
-    fail(err);
-  }
+  startAfter(sessionId, { repoId: repo.id, branch: req.branch?.trim() ?? '', path: req.path ?? '', ...sent }, 'Creating the worktree', () => addWorktree(repo, req));
   return { path, sessionId };
 }
 
@@ -1383,16 +1392,16 @@ route('POST', '/mock/fail', ({ body }) => {
   failNext = { error: String(body.error ?? 'mock failure'), ...(body.code && { code: String(body.code) }) };
   return failNext;
 });
-route('POST', '/mock/worktree-hold', () => {
+route('POST', '/mock/start-hold', () => {
   let release!: (error?: string) => void;
   const done = new Promise<void>((resolve, reject) => (release = (error) => (error ? reject(new Error(error)) : resolve())));
   done.catch(() => {});
-  worktreeHold = { done, release };
+  startHold = { done, release };
   return {};
 });
-route('POST', '/mock/worktree-release', ({ body }) => {
-  worktreeHold?.release(body.error ? String(body.error) : undefined);
-  worktreeHold = null;
+route('POST', '/mock/start-release', ({ body }) => {
+  startHold?.release(body.error ? String(body.error) : undefined);
+  startHold = null;
   return {};
 });
 route('POST', '/mock/clear-hold', () => {

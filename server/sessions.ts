@@ -88,9 +88,9 @@ export async function startClaude(opts: NewClaude) {
   return id;
 }
 
-// The task is on the board at once, working on its first step; Claude starts when `prepare` is done. `ready` settles
-// then, and it is up to the caller what a failure comes to.
-export function startAfter(opts: NewClaude, request: Starting['request'], step: string, prepare: () => Promise<unknown>) {
+// The task is on the board at once, working on its first step; Claude starts when `prepare` is done (and, in a task
+// folder, its main checkouts are pulled). `ready` settles then, and it is up to the caller what a failure comes to.
+export function startAfter(opts: NewClaude, request: Starting['request'], step: string, prepare: () => Promise<unknown> = async () => {}) {
   const id = addTask(opts, 'working');
   sessions.update(id, { starting: { request, error: null }, activity: { step, since: Date.now() } });
   notify();
@@ -114,7 +114,7 @@ export function startFailed(id: string, error: string) {
 // What was being prepared when Pitwall stopped never finished.
 export function settleStarting() {
   for (const s of sessions.all()) {
-    if (s.starting && !s.starting.error) startFailed(s.id, 'Pitwall restarted before the worktree was ready');
+    if (s.starting && !s.starting.error) startFailed(s.id, 'Pitwall restarted before the task was ready');
   }
 }
 
