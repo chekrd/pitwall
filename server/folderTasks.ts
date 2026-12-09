@@ -3,7 +3,8 @@ import { mkdir } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
 import { seedArchitecture } from './architecture.ts';
 import { OPEN_WORKTREE_TOOL_NAME } from './config.ts';
-import { addWorktree, fullDiff, validBranch, type DiffStat, type FullDiff } from './git.ts';
+import { sessions } from './db.ts';
+import { addWorktree, fullDiff, pullBranch, validBranch, type DiffStat, type FullDiff } from './git.ts';
 import { folders, refreshWorkspace, repoView, taskFolderOf, taskWorktrees } from './workspace.ts';
 
 export async function makeTaskFolder(folderPath: string, name: string) {
@@ -16,14 +17,41 @@ export async function makeTaskFolder(folderPath: string, name: string) {
   return path;
 }
 
+export interface Behind {
+  repo: string;
+  path: string;
+  ref: string;
+  reason: string;
+}
+
+// A task folder's Claude reads the main checkouts, which nobody pulls by hand, so each is fast-forwarded to origin's
+// latest before it starts or resumes. One that cannot be is left as it is and named, for Claude to read origin's copy.
+export async function catchUpMainCheckouts(cwd: string): Promise<Behind[]> {
+  const task = taskFolderOf(cwd);
+  if (!task) return [];
+  const busy = new Set(sessions.all().filter((s) => s.status !== 'exited').map((s) => s.worktree));
+  const behind = await Promise.all(task.repos.map(async (repo): Promise<Behind | null> => {
+    const main = repo.worktrees.find((w) => w.isMain);
+    const at = { repo: repo.name, path: repo.path, ref: `origin/${main?.branch ?? repo.base}` };
+    if (!main?.branch) return { ...at, reason: 'it has no branch checked out' };
+    if (busy.has(main.path)) return { ...at, reason: 'a task is running in it' };
+    return pullBranch(repo.path, main.branch).then(() => null, (err: unknown) => ({ ...at, reason: err instanceof Error ? err.message : String(err) }));
+  }));
+  await refreshWorkspace();
+  return behind.filter((b) => b !== null);
+}
+
 // Added to every Claude that starts or resumes in a task folder.
-export function folderArgs(cwd: string) {
+export function folderArgs(cwd: string, behind: Behind[] = []) {
   const task = taskFolderOf(cwd);
   if (!task) return [];
   const repos = task.repos.map((r) => `- ${r.name}: ${r.path}`).join('\n');
+  const stale = behind.length ? `
+These main checkouts could not be brought up to origin's latest state, so read the files as origin has them (git -C <path> show <ref>:<file>, git -C <path> grep <pattern> <ref>) rather than from disk:
+${behind.map((b) => `- ${b.repo}: ${b.ref} (${b.reason})`).join('\n')}` : '';
   const prompt = `You work on a task that can span several git repositories. Your working directory ${task.path} is the task's folder, not a repository. The repositories are these main checkouts in ${task.folder.path}:
 ${repos}
-Read them freely, but never edit files, commit, switch branches or run anything that writes in a main checkout.
+Each was fast-forwarded to origin's latest state when you started. Read them freely, but never edit files, commit, switch branches or run anything that writes in a main checkout.${stale}
 Before you change anything in a repository, call the ${OPEN_WORKTREE_TOOL_NAME} tool with its name and your working directory: it creates the worktree ${task.path}/<repository> on the branch ${task.name} (or returns the one that exists), and you make that repository's changes only there. Open worktrees only in the repositories the task needs to change, when you come to change them. When the tool returns a setup command, run it in that worktree before building or testing there.`;
   return ['--append-system-prompt', prompt, '--allowedTools', `Read(/${task.folder.path}/**)`, OPEN_WORKTREE_TOOL_NAME];
 }

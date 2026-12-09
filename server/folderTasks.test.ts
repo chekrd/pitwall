@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { repos } from './db.ts';
-import { folderArgs, folderDiff, makeTaskFolder, openWorktree, prWorktree } from './folderTasks.ts';
+import { catchUpMainCheckouts, folderArgs, folderDiff, makeTaskFolder, openWorktree, prWorktree } from './folderTasks.ts';
 import { folders, refreshWorkspace, taskFolderOf, taskWorktrees } from './workspace.ts';
 
 const env = {
@@ -83,6 +83,36 @@ test('a Claude in a task folder starts with the layout explained and the folder 
   assert.ok(args.includes(`Read(/${folder}/**)`));
   assert.deepEqual(folderArgs(join(folder, 'web')), []);
   assert.ok(existsSync(task));
+});
+
+test('a task folder\'s Claude starts on main checkouts fast-forwarded to origin, and is told which could not be', async () => {
+  const { folder, web, api } = await folderOfTwo();
+  const ahead = (main: string, file: string) => {
+    const origin = `${main}.git`;
+    git(folder, 'clone', '-q', '--bare', main, origin);
+    git(main, 'remote', 'add', 'origin', origin);
+    git(main, 'fetch', '-q', 'origin');
+    git(main, 'branch', '-q', '--set-upstream-to=origin/main');
+    const other = `${main}-other`;
+    git(folder, 'clone', '-q', origin, other);
+    writeFileSync(join(other, file), 'from origin\n');
+    git(other, 'add', '-A');
+    git(other, 'commit', '-qm', 'later');
+    git(other, 'push', '-q', 'origin', 'main');
+  };
+  ahead(web, 'new.txt');
+  ahead(api, 'new.txt');
+  writeFileSync(join(api, 'new.txt'), 'in the way\n');
+  const task = await makeTaskFolder(folder, 'fresh');
+
+  const behind = await catchUpMainCheckouts(task);
+  assert.equal(readFileSync(join(web, 'new.txt'), 'utf8'), 'from origin\n');
+  assert.deepEqual(behind.map(({ repo, path, ref }) => ({ repo, path, ref })), [{ repo: 'api', path: api, ref: 'origin/main' }]);
+  const prompt = folderArgs(task, behind)[1];
+  assert.match(prompt, /could not be brought up to origin's latest state/);
+  assert.match(prompt, /- api: origin\/main \(/);
+  assert.doesNotMatch(folderArgs(task)[1], /could not be brought up/);
+  assert.deepEqual(await catchUpMainCheckouts(join(folder, 'web')), []);
 });
 
 test('a PR of a task across repos belongs to the worktree its command ran in, else the repository az named, else the only one', async () => {

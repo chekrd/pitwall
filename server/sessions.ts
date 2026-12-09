@@ -21,7 +21,7 @@ import * as terminal from './terminal.ts';
 import { architectureRoots, documentRoots, notify, repoView, taskWorktrees, workspace, type RepoView } from './workspace.ts';
 import { ARCHITECTURE_DIR } from './architecture.ts';
 import { regenerating, regenerationPrompt, skillText } from './regenerate.ts';
-import { folderArgs } from './folderTasks.ts';
+import { catchUpMainCheckouts, folderArgs } from './folderTasks.ts';
 import { inSync, retired, sync } from './ingest.ts';
 import { pauser, RESUME_PROMPT } from './pause.ts';
 import { archivePatch } from './restart.ts';
@@ -40,7 +40,8 @@ async function launch(id: string, cwd: string, args: string[], setup?: string | 
   const dir = join(SESSIONS_DIR, id);
   await mkdir(dir, { recursive: true });
   const script = join(dir, 'start.sh');
-  const lines = ['#!/bin/sh', `cd ${quote(cwd)} || exit`, setup ?? '', `exec ${[CLAUDE, ...folderArgs(cwd), ...args].map(quote).join(' ')}`].filter(Boolean);
+  const behind = await catchUpMainCheckouts(cwd);
+  const lines = ['#!/bin/sh', `cd ${quote(cwd)} || exit`, setup ?? '', `exec ${[CLAUDE, ...folderArgs(cwd, behind), ...args].map(quote).join(' ')}`].filter(Boolean);
   await writeFile(script, `${lines.join('\n')}\n`);
   await terminal.start(id, cwd, `/bin/sh ${quote(script)}`);
 }
