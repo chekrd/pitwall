@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -50,6 +50,32 @@ test('the diff merges committed, staged, unstaged and untracked changes and leav
   const one = await fullDiff(main, 'master', { paths: ['a.txt'] });
   assert.equal(one.stat.files, 1);
   assert.match(one.patch, / one\n-two\n\+TWO\n three/);
+});
+
+// git cannot read the unreadable file, so a file's diff that looked past its own paths would fail on it.
+test('a file\'s diff reads only its own paths, deleted or renamed ones included', async () => {
+  const { main } = repo();
+  git(main, 'switch', '-qc', 'feature');
+  write(main, 'gone.txt', 'gone\n');
+  write(main, 'old.txt', 'moved\n');
+  git(main, 'add', '-A');
+  git(main, 'commit', '-qm', 'two more');
+  git(main, 'mv', 'old.txt', 'new.txt');
+  git(main, 'commit', '-qm', 'rename');
+  execFileSync('rm', [join(main, 'gone.txt')]);
+  write(main, 'a.txt', 'one\nTWO\nthree\n');
+  write(main, 'fresh.txt', 'fresh\n');
+  write(main, 'locked.txt', 'unreadable\n');
+  chmodSync(join(main, 'locked.txt'), 0o000);
+  try {
+    assert.match((await fullDiff(main, 'master', { paths: ['a.txt'] })).patch, / one\n-two\n\+TWO\n three/);
+    assert.match((await fullDiff(main, 'master', { paths: ['fresh.txt'] })).patch, /\+fresh/);
+    assert.match((await fullDiff(main, 'master', { paths: ['new.txt', 'old.txt'] })).patch, /\+moved/);
+    assert.equal((await fullDiff(main, 'master', { paths: ['gone.txt'] })).patch, '');
+    assert.equal((await fullDiff(main, 'master', { paths: ['missing.txt'] })).patch, '');
+  } finally {
+    chmodSync(join(main, 'locked.txt'), 0o644);
+  }
 });
 
 test('the diff compares against origin\'s base, not a local base branch with commits origin lacks', async () => {

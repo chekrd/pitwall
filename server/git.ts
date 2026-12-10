@@ -186,7 +186,11 @@ export async function fullDiff(worktree: string, localBase: string, opts: { stat
     if (!isAbsolute(realIndex)) realIndex = join(worktree, realIndex);
     await copyIndex(realIndex, index);
     const env = { GIT_INDEX_FILE: index, GIT_LITERAL_PATHSPECS: '1' };
-    await git(worktree, ['add', '-A'], env);
+    // A file's diff stages only its own paths: all of a large worktree takes seconds. git add fails on a path it
+    // finds neither in the index nor on disk, as a renamed file's old name, so only the ones ls-files finds are added.
+    const adding = opts.paths && (await git(worktree, ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...opts.paths], env)).split('\0').filter(Boolean);
+    if (!adding) await git(worktree, ['add', '-A'], env);
+    else if (adding.length) await git(worktree, ['add', '-A', '--', ...adding], env);
     const prefixes = opts.prefix ? [`--src-prefix=a/${opts.prefix}/`, `--dst-prefix=b/${opts.prefix}/`] : [];
     const diff = (format: string[]) => git(worktree, [
       'diff', '--cached', '--find-renames', '--no-color', '--no-ext-diff', ...prefixes, ...format, mergeBase, '--', ...(opts.paths ?? []),
