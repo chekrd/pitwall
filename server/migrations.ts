@@ -148,6 +148,10 @@ export const migrations: Migration[] = [
       update.run(JSON.stringify(list.filter((p) => p.ref?.kind !== 'document')), JSON.stringify({ comments, outdated: {} }), row.id as string);
     }
   },
+  // 14: how much of the window Claude Code compacts at each task's conversation fills, as its status line shows it.
+  (db) => {
+    db.exec('ALTER TABLE sessions ADD COLUMN context_percent REAL');
+  },
 ];
 
 export function migrate(db: DatabaseSync, steps = migrations) {

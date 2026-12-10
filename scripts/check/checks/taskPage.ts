@@ -31,6 +31,23 @@ export const taskPage: Check[] = [
     },
   },
   {
+    name: 'P4.6.context the Context gauge reads what Claude Code\'s status line shows, a share of the window it compacts at; without a reading from it, a share of the model\'s whole window',
+    async run({ page, mock }) {
+      const gauge = () => {
+        const g = document.querySelector<HTMLElement>('#task-sheet [data-level]');
+        return g && { percent: g.innerText.trim(), level: g.dataset.level, explain: g.dataset.explain };
+      };
+      await mock.post('/mock/patch', { id: 's-cart', patch: { model: 'claude-fable-5-2', context: 249_815, contextPercent: 62 } });
+      await openSheetOf(page, mock, 's-cart');
+      assert.deepEqual(await page.until('the gauge', gauge), {
+        percent: '62%', level: 'mid', explain: '62% of the context Claude Code compacts at, as its status line shows: 250k tokens',
+      });
+      await mock.post('/mock/patch', { id: 's-cart', patch: { contextPercent: null } });
+      await page.until('the gauge without a reading', () => document.querySelector<HTMLElement>('#task-sheet [data-level]')?.innerText.trim() === '25%');
+      assert.deepEqual(await page.eval(gauge), { percent: '25%', level: 'low', explain: '25% of the context window: 250k of 1M tokens' });
+    },
+  },
+  {
     name: 'P4.6.reply-first with a decision open, Overview shows Claude\'s latest reply first, then the decision; a reply too long to see the decision under shows Decision waiting below at the top, which scrolls to the decision and leaves once it is in view',
     async run({ page, mock, shot }) {
       const order = () => [...document.querySelectorAll<HTMLElement>('#task-sheet [data-ux-section]')].map((s) => s.dataset.uxSection)

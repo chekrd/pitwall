@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile, rm, stat } from 'node:fs/promises';
+import { join } from 'node:path';
 
 export interface UsageWindow {
   percent: number;
@@ -64,4 +65,38 @@ export function watchUsage(file: string, onChange: () => void, everyMs = 2000) {
   };
   setTimeout(() => void poll(), everyMs).unref();
   return { current: () => usage };
+}
+
+// A session's context use reaches only its status line as well: `context_window.used_percentage`, a share of the window
+// Claude Code compacts at (of the model's whole window before v2.1.336), which no transcript names. The status line
+// script copies the object to a file named by the session's id. `current_usage` is null, or all zeros, before the first
+// reply and after a /compact, when the share says nothing.
+export function parseContextPercent(text: string): number | null {
+  try {
+    const { context_window: w } = JSON.parse(text);
+    const used = w?.used_percentage;
+    const u = w?.current_usage;
+    const tokens = u && (Number(u.input_tokens) || 0) + (Number(u.cache_creation_input_tokens) || 0) + (Number(u.cache_read_input_tokens) || 0);
+    return typeof used === 'number' && Number.isFinite(used) && tokens ? Math.max(0, used) : null;
+  } catch {
+    return null;
+  }
+}
+
+const SESSION_ID = /^[\w-]+$/;
+
+export async function readContextPercent(dir: string, conversation: string) {
+  if (!SESSION_ID.test(conversation)) return null;
+  const text = await readFile(join(dir, `${conversation}.json`), 'utf8').catch(() => null);
+  return text === null ? null : parseContextPercent(text);
+}
+
+// A conversation's copy outlives it; one no status line has written for this long belongs to a conversation long over.
+export async function pruneContexts(dir: string, olderThan: number) {
+  const names = await readdir(dir).catch(() => [] as string[]);
+  for (const name of names) {
+    const file = join(dir, name);
+    const info = await stat(file).catch(() => null);
+    if (info?.isFile() && info.mtimeMs < olderThan) await rm(file, { force: true });
+  }
 }

@@ -776,7 +776,7 @@ function startSession(repoId: number | null, worktree: string, o: { id?: string;
     firstPrompt: withoutHandoff(o.prompt ?? '') || null, status: working ? 'working' : 'idle', question: null, diffstat: null,
     lastMessage: null, lastPrompt: null, unanswered: null, lastTurn: null, waitingFor: null, dismissedAsk: null, round: null, dismissedRound: null, prs: [],
     activity: working ? { step: args.legacy ? 'Thinking' : null, since: now } : null, menu: null, answered: null, artifacts: [], links: [],
-    model: o.model || null, effort: o.effort || null, context: null, interrupted: null, turnError: null, scheduled: o.scheduled ?? null, starting: null, parked: [], review: { comments: [], outdated: {} }, asides: [], aliveAt: null, archived: false, createdAt: now, updatedAt: now,
+    model: o.model || null, effort: o.effort || null, context: null, contextPercent: null, interrupted: null, turnError: null, scheduled: o.scheduled ?? null, starting: null, parked: [], review: { comments: [], outdated: {} }, asides: [], aliveAt: null, archived: false, createdAt: now, updatedAt: now,
   });
   push();
   return id;

@@ -17,6 +17,8 @@ import { tasksWorkflows } from './documents.ts';
 import { pruneReview } from './review.ts';
 import { tasksArchitecture } from './architecture.ts';
 import { folderDiff, prWorktree } from './folderTasks.ts';
+import { CONTEXT_DIR } from './config.ts';
+import { readContextPercent } from './usage.ts';
 
 const run = promisify(execFile);
 
@@ -138,6 +140,8 @@ async function readTranscript(s: Session, p?: LiveProcess) {
   if (meta.model && meta.model !== s.model?.replace('[1m]', '')) patch.model = meta.model;
   if (meta.effort && meta.effort !== s.effort) patch.effort = meta.effort;
   if (meta.context !== s.context) patch.context = meta.context;
+  const contextPercent = meta.context === null ? null : await readContextPercent(CONTEXT_DIR, s.conversation);
+  if (contextPercent !== s.contextPercent) patch.contextPercent = contextPercent;
   const lastTurn = meta.turns.at(-1)?.id ?? null;
   if (lastTurn !== s.lastTurn) patch.lastTurn = lastTurn;
   if (JSON.stringify(meta.turnError) !== JSON.stringify(s.turnError)) patch.turnError = meta.turnError;

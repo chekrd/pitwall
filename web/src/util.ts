@@ -44,17 +44,24 @@ export function modelName(model: string) {
   return `${family[0].toUpperCase()}${family.slice(1)}${major ? ` ${major}` : ''}${minor ? `.${minor}` : ''}`;
 }
 
-// Claude Code tells the size of the context window only to the status line, and a request names the model without the
-// [1m] of a 1M context. Claude 5 models and the bare aliases, which pick them, have a 1M window; an older model has one
-// only with [1m], and a conversation past 200k tokens can only be in a 1M one.
+// Claude Code's status line measures the context against the window it compacts at (since v2.1.336), which no
+// transcript names; contextPercent is its reading, copied by the status line script. Without one the gauge falls back on
+// the model's whole window. A request names the model without the [1m] of a 1M context. Claude 5 models and the bare
+// aliases, which pick them, have a 1M window; an older model has one only with [1m], and a conversation past 200k tokens
+// can only be in a 1M one.
 const oldModel = /^claude-(?:[a-z]+-)?[1-4](?:\D|$)/;
-export function contextUse(session: Pick<Session, 'context' | 'model'>) {
+const levelOf = (percent: number) => (percent >= 80 ? 'high' : percent >= 50 ? 'mid' : 'low');
+const kTokens = (n: number) => (n >= 1_000_000 ? `${n / 1_000_000}M` : `${Math.round(n / 1000)}k`);
+export function contextUse(session: Pick<Session, 'context' | 'contextPercent' | 'model'>) {
   if (session.context === null) return null;
+  if (session.contextPercent !== null) {
+    const percent = Math.round(session.contextPercent);
+    return { percent, level: levelOf(percent), explain: `${percent}% of the context Claude Code compacts at, as its status line shows: ${kTokens(session.context)} tokens` };
+  }
   const million = !oldModel.test(session.model ?? '') || session.model?.endsWith('[1m]') || session.context > 200_000;
   const window = million ? 1_000_000 : 200_000;
-  const k = (n: number) => (n >= 1_000_000 ? `${n / 1_000_000}M` : `${Math.round(n / 1000)}k`);
   const percent = Math.round((session.context / window) * 100);
-  return { percent, level: percent >= 80 ? 'high' : percent >= 50 ? 'mid' : 'low', tokens: `${k(session.context)} of ${k(window)} tokens` };
+  return { percent, level: levelOf(percent), explain: `${percent}% of the context window: ${kTokens(session.context)} of ${kTokens(window)} tokens` };
 }
 
 export const EFFORTS: Record<string, string> = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' };

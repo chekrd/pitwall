@@ -12,6 +12,8 @@ export const SESSIONS_DIR = join(DATA_DIR, 'sessions');
 export const DB_PATH = join(DATA_DIR, 'state.db');
 // Written by the status line script; see the README.
 export const USAGE_FILE = join(DATA_DIR, 'usage.json');
+// A file per conversation, <session id>.json, also written by the status line script.
+export const CONTEXT_DIR = join(DATA_DIR, 'context');
 export const UPLOADS_DIR = uploadsDir(homedir());
 
 export const WEB_DIST = join(ROOT, 'web', 'dist');

@@ -366,7 +366,7 @@ function ContextGauge({ session }: { session: Session }) {
   const use = contextUse(session);
   if (!use) return '—';
   return (
-    <span className={styles.gauge} data-level={use.level} data-explain={`${use.percent}% of the context window: ${use.tokens}`}>
+    <span className={styles.gauge} data-level={use.level} data-explain={use.explain}>
       <span className={styles.gaugeTrack} aria-hidden>
         <span className={styles.gaugeFill} style={{ clipPath: `inset(0 ${100 - Math.min(use.percent, 100)}% 0 0)` }} />
       </span>
@@ -560,7 +560,7 @@ export function Overview({ session, name, branch, repo }: { session: Session; na
               )}
               <dt data-explain="The model Claude runs on now and its effort, as its last request named them; /model and /effort change them">Model</dt>
               <dd>{session.model ? modelName(session.model) : '—'}{session.effort && ` ${effortName(session.effort).toLowerCase()}`}</dd>
-              <dt data-explain="How much of the model's context window the conversation fills, as Claude's latest request counted it; /compact or /clear frees it">Context</dt>
+              <dt data-explain="How much of the context the conversation fills: the share Claude Code's status line shows, of the window it compacts at, or without a copy from it, a share of the model's whole window; /compact or /clear frees it">Context</dt>
               <dd data-task-context><ContextGauge session={session} /></dd>
               <dt data-explain="The terminal device Claude runs on">Terminal</dt>
               <dd data-explain="The terminal device Claude runs on">{session.tty ? <code>{session.tty}</code> : '—'}</dd>

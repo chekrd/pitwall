@@ -210,6 +210,8 @@ export interface Session {
   effort: string | null;
   // Tokens of the context window the conversation fills, as Claude's latest request counted them.
   context: number | null;
+  // The share of the window Claude Code compacts at that the conversation fills, as its status line last showed it.
+  contextPercent: number | null;
   interrupted: Interrupted | null;
   turnError: TurnError | null;
   scheduled: Scheduled | null;
@@ -267,6 +269,7 @@ const toSession = (r: Row): Session => ({
   model: r.model,
   effort: r.effort,
   context: r.context ?? null,
+  contextPercent: r.context_percent ?? null,
   interrupted: r.interrupted ? JSON.parse(r.interrupted) : null,
   turnError: r.turn_error ? JSON.parse(r.turn_error) : null,
   scheduled: r.scheduled ? JSON.parse(r.scheduled) : null,
@@ -346,6 +349,7 @@ const columns: Record<string, string> = {
   model: 'model',
   effort: 'effort',
   context: 'context',
+  contextPercent: 'context_percent',
   interrupted: 'interrupted',
   turnError: 'turn_error',
   scheduled: 'scheduled',
@@ -378,7 +382,7 @@ export const sessions = {
       .run(s.id, s.conversation ?? s.id, s.repoId, s.worktree, s.cwd, s.pid, s.tty, s.title, s.firstPrompt, s.status, now, now);
     parsed.delete(s.id);
   },
-  update: (id: string, patch: Partial<Pick<Session, 'title' | 'firstPrompt' | 'status' | 'question' | 'diffstat' | 'lastMessage' | 'lastPrompt' | 'unanswered' | 'lastTurn' | 'waitingFor' | 'dismissedAsk' | 'round' | 'dismissedRound' | 'prs' | 'activity' | 'menu' | 'answered' | 'artifacts' | 'links' | 'model' | 'effort' | 'context' | 'interrupted' | 'turnError' | 'scheduled' | 'starting' | 'parked' | 'review' | 'asides' | 'archived' | 'conversation' | 'history' | 'pid' | 'tty'>>) => {
+  update: (id: string, patch: Partial<Pick<Session, 'title' | 'firstPrompt' | 'status' | 'question' | 'diffstat' | 'lastMessage' | 'lastPrompt' | 'unanswered' | 'lastTurn' | 'waitingFor' | 'dismissedAsk' | 'round' | 'dismissedRound' | 'prs' | 'activity' | 'menu' | 'answered' | 'artifacts' | 'links' | 'model' | 'effort' | 'context' | 'contextPercent' | 'interrupted' | 'turnError' | 'scheduled' | 'starting' | 'parked' | 'review' | 'asides' | 'archived' | 'conversation' | 'history' | 'pid' | 'tty'>>) => {
     const entries = Object.entries(patch);
     if (!entries.length) return;
     const sets = entries.map(([k]) => `${columns[k]} = ?`).join(', ');

@@ -2,7 +2,7 @@ import { serve } from '@hono/node-server';
 import { createApp, socketServer, UI_INDEX } from './app.ts';
 import { cleanup } from './cleanup.ts';
 import { onDrift } from './claudeFormat.ts';
-import { HOST, PORT, USAGE_FILE } from './config.ts';
+import { CONTEXT_DIR, HOST, PORT, USAGE_FILE } from './config.ts';
 import { schedules, uxEvents } from './db.ts';
 import { sync } from './ingest.ts';
 import { untilNextMinute } from './schedule.ts';
@@ -10,7 +10,7 @@ import * as S from './sessions.ts';
 import { plan } from './tasks.ts';
 import { readEntry, watchEntry } from './uiEntry.ts';
 import { keepUploads, pruneUploads } from './uploads.ts';
-import { watchUsage } from './usage.ts';
+import { pruneContexts, watchUsage } from './usage.ts';
 import { KEEP_DAYS } from './uxlog.ts';
 import { notify, onChange, refreshWorkspace } from './workspace.ts';
 
@@ -27,6 +27,7 @@ onChange(S.sendDueDrafts);
 cleanup([
   { name: 'uploads', run: pruneUploads },
   { name: 'usage events', run: () => uxEvents.prune(Date.now() - KEEP_DAYS * 86_400_000) },
+  { name: 'context readings', run: () => pruneContexts(CONTEXT_DIR, Date.now() - 30 * 86_400_000) },
 ]).start();
 
 await refreshWorkspace({ scan: true });
