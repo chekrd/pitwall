@@ -8,24 +8,24 @@
   "devEngines": {
     "runtime": {
       "name": "node",
-      "version": "26.14.0",
+      "version": "26.15.0",
       "onFail": "download"
     },
     "packageManager": {
       "name": "pnpm",
-      "version": "12.26.0",
+      "version": "12.28.0",
       "onFail": "download"
     }
   },
   "dependencies": {
-    "@fontsource-variable/bricolage-grotesque": "^5.3.0",
-    "@fontsource-variable/hanken-grotesk": "^5.3.0",
+    "@fontsource-variable/bricolage-grotesque": "^5.3.1",
+    "@fontsource-variable/hanken-grotesk": "^5.3.1",
     "@hono/node-server": "^2.1.11",
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "@pierre/diffs": "^1.7.2",
-    "hono": "^4.13.23",
+    "@pierre/diffs": "^1.7.3",
+    "hono": "^5.0.0",
     "likec4": "1.61.1",
-    "marked": "^18.4.0",
+    "marked": "^18.4.1",
     "mermaid": "12.4.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -33,7 +33,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@babel/core": "^8.1.4",
+    "@babel/core": "^8.1.5",
     "@rolldown/plugin-babel": "^0.3.2",
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
@@ -42,11 +42,11 @@
     "@vitejs/plugin-react": "^6.3.1",
     "babel-plugin-react-compiler": "^1.0.0",
     "lightningcss": "^1.33.0",
-    "oxlint": "^1.96.0",
+    "oxlint": "^1.97.0",
     "oxlint-tsgolint": "7.0.2009",
-    "shiki": "4.6.0",
+    "shiki": "4.6.1",
     "typescript": "^7.0.2",
-    "vite": "^8.4.1"
+    "vite": "^8.4.2"
   },
   "scripts": {
     "start": "node server/main.ts",
