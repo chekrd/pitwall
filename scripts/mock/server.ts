@@ -51,7 +51,7 @@ import type { FolderView, RepoView } from '../../server/workspace.ts';
 import { prefixRenames, pullRequestUrlOf } from '../../server/git.ts';
 import { refuseLive } from '../isolate.ts';
 import { isStandalone, standaloneRoot } from '../../server/home.ts';
-import { freeName, OUTPUT_STYLE } from '../../server/standalone.ts';
+import { freeName, OUTPUT_STYLE, trusts, trustStandaloneRoot } from '../../server/standalone.ts';
 import { addFromTemplate, artifactPage, COMMANDS, DELETE_LOSS, PROJECT_COMMANDS, TEMPLATES, worktreeRootOf, type Template } from './fixtures.ts';
 import { scenarios, type Flag, type Scenario } from './scenarios.ts';
 
@@ -977,7 +977,11 @@ function startTask(req: TaskRequest & { name: string; scheduled?: Scheduled }) {
     if (existsSync(path)) throw new Error(`${path} already exists; pick another name`);
     mkdirSync(join(path, '.claude'), { recursive: true });
     writeFileSync(join(path, '.claude', 'settings.json'), JSON.stringify({ outputStyle: OUTPUT_STYLE }));
-    return { path, sessionId: startSession(null, path, { title: name, prompt: text, model, effort, scheduled: req.scheduled }) };
+    trustStandaloneRoot(HOME);
+    const sessionId = startSession(null, path, { title: name, prompt: text, model, effort, scheduled: req.scheduled });
+    // As Claude Code: when neither the folder nor one above it is trusted, it asks first, in the terminal.
+    if (!trusts(HOME, path)) Object.assign(state.sessions.find((s) => s.id === sessionId)!, { status: 'waiting', waitingFor: 'its start-up prompt', activity: null });
+    return { path, sessionId };
   }
   if (req.workflow === 'rpi' && req.kind === 'repo' && req.existingBranch) throw new Error(RPI_NEEDS_WORKTREE);
   const rpi = rpiInvocation(req.kind === 'folder' ? COMMANDS : commandsOfRepo(req.repoId));

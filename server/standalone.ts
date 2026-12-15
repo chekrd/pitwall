@@ -1,7 +1,7 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { DATA_DIR } from './config.ts';
 import { headless } from './headless.ts';
 import { isStandalone, standaloneFolderOf, standaloneRoot } from './home.ts';
@@ -21,7 +21,48 @@ export async function makeStandaloneFolder(name: string) {
   if (existsSync(path)) throw new Error(`${path} already exists; pick another name`);
   await mkdir(join(path, '.claude'), { recursive: true });
   await writeFile(join(path, '.claude', 'settings.json'), `${JSON.stringify({ outputStyle: OUTPUT_STYLE }, null, 2)}\n`);
+  trustStandaloneRoot(homedir());
   return path;
+}
+
+type ClaudeConfig = { projects?: Record<string, { hasTrustDialogAccepted?: boolean }> };
+
+// Null when the file is there but does not parse, as while Claude Code writes it: then it is left alone.
+function claudeConfig(file: string): ClaudeConfig | null {
+  if (!existsSync(file)) return {};
+  try {
+    return JSON.parse(readFileSync(file, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+const configFile = (home: string) => realpathOr(join(home, '.claude.json'));
+const realpathOr = (file: string) => (existsSync(file) ? realpathSync(file) : file);
+
+// Claude Code starts without asking whether to trust a folder once the folder, or a folder above it, was trusted.
+export function trusts(home: string, path: string) {
+  const projects = claudeConfig(configFile(home))?.projects ?? {};
+  for (let at = path; ; at = dirname(at)) {
+    if (projects[at]?.hasTrustDialogAccepted) return true;
+    if (at === dirname(at)) return false;
+  }
+}
+
+// Claude starts in a terminal the developer does not see, so its question would hold every new task: ~/pitwall is
+// trusted once, as a checkout's parent folder is. Claude Code may rewrite the file meanwhile and drop the entry, so each
+// new folder looks again.
+export function trustStandaloneRoot(home: string) {
+  const root = standaloneRoot(home);
+  if (trusts(home, root)) return;
+  const file = configFile(home);
+  const config = claudeConfig(file);
+  if (!config) return;
+  config.projects ??= {};
+  config.projects[root] = { ...config.projects[root], hasTrustDialogAccepted: true };
+  const temp = `${file}.pitwall-${process.pid}`;
+  writeFileSync(temp, `${JSON.stringify(config, null, 2)}\n`, { mode: existsSync(file) ? statSync(file).mode & 0o777 : 0o600 });
+  renameSync(temp, file);
 }
 
 const NAMING_MODEL = 'sonnet';

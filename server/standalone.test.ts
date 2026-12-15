@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { createApp } from './app.ts';
 import { HOST, PORT } from './config.ts';
 import { isStandalone, standaloneFolderOf } from './home.ts';
-import { freeName, makeStandaloneFolder, OUTPUT_STYLE, slugOf } from './standalone.ts';
+import { freeName, makeStandaloneFolder, OUTPUT_STYLE, slugOf, trusts } from './standalone.ts';
 
 const app = createApp({ usage: { current: () => null }, ui: { settled: () => null, fresh: async () => null } });
 const BOARD = `${HOST}:${PORT}`;
@@ -19,6 +19,20 @@ test('a task with no repository gets the folder ~/pitwall/<name>, whose own sett
   assert.equal(path, join(homedir(), 'pitwall', 'trip-plan'));
   assert.deepEqual(JSON.parse(readFileSync(join(path, '.claude', 'settings.json'), 'utf8')), { outputStyle: OUTPUT_STYLE });
   await assert.rejects(makeStandaloneFolder('trip-plan'), new RegExp(`${path} already exists; pick another name`));
+});
+
+test('the first folder with no repository trusts ~/pitwall in Claude Code\'s config, keeping the rest of it, so Claude starts there without asking; a config that does not parse is left alone', async () => {
+  const file = join(homedir(), '.claude.json');
+  writeFileSync(file, '{"numStartups":3,"projects":{"/elsewhere":{"hasTrustDialogAccepted":true}');
+  await makeStandaloneFolder('unread-config');
+  assert.equal(readFileSync(file, 'utf8'), '{"numStartups":3,"projects":{"/elsewhere":{"hasTrustDialogAccepted":true}');
+  writeFileSync(file, JSON.stringify({ numStartups: 3, projects: { '/elsewhere': { hasTrustDialogAccepted: true, allowedTools: [] } } }));
+  const path = await makeStandaloneFolder('first-chat');
+  assert.ok(trusts(homedir(), path));
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), {
+    numStartups: 3,
+    projects: { '/elsewhere': { hasTrustDialogAccepted: true, allowedTools: [] }, [join(homedir(), 'pitwall')]: { hasTrustDialogAccepted: true } },
+  });
 });
 
 test('New task refuses a name that cannot name a folder of its own, or whose folder is there already, before anything starts', async (t) => {

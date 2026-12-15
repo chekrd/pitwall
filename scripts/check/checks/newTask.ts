@@ -234,7 +234,9 @@ export const newTask: Check[] = [
         return folder && { tabs: [...document.querySelectorAll('#task-sheet [role="tab"]')].map((t) => t.textContent.replace(/\s*\d$/, '')), folder };
       });
       assert.deepEqual(sheet, { tabs: ['Overview', 'Conversation'], folder: '~/pitwall/lisbon-trip' });
-      const id: string = (await mock.get('/api/state')).sessions.find((x: { worktree: string }) => x.worktree === `${home}/pitwall/lisbon-trip`).id;
+      const started = (await mock.get('/api/state')).sessions.find((x: { worktree: string }) => x.worktree === `${home}/pitwall/lisbon-trip`);
+      assert.equal(started.waitingFor, null, 'Claude starts without asking in its terminal whether to trust the folder');
+      const id: string = started.id;
       await page.click('#task-sheet button[aria-label^="Back to"]');
       const where = await page.until('its tile', (task: string) => document.querySelector(`[data-tile][data-session="${task}"] [class*="where"]`)?.textContent, id);
       assert.equal(where, 'No repository · lisbon-trip');
@@ -271,6 +273,7 @@ export const newTask: Check[] = [
       const [created] = await logged(mock, 'the new task', (e) => e.method === 'POST' && e.path === '/api/standalone-tasks');
       assert.deepEqual([created.status, created.body.name], [200, '']);
       await page.until('its page', () => document.querySelector('#task-sheet h2')?.textContent === 'compare-three-mortgage-offers');
+      assert.equal((await mock.get('/api/state')).sessions.find((x: { worktree: string }) => x.worktree === `${home}/pitwall/compare-three-mortgage-offers`).waitingFor, null, 'no trust prompt');
       assert.ok(existsSync(`${home}/pitwall/compare-three-mortgage-offers/.claude/settings.json`));
     },
   },
