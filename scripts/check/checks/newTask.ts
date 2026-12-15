@@ -211,7 +211,7 @@ export const newTask: Check[] = [
       await page.until('the chip', () => !!document.querySelector('dialog#new-task [data-state="ready"]'));
       assert.equal(await page.eval(() => document.querySelector('#new-task [data-repo-picker] [role="option"]')?.hasAttribute('data-standalone')), true, 'No repository comes first');
       await pickRepo(page, 'no repo');
-      await page.click('dialog#new-task input[placeholder="fix-login-redirect"]');
+      await page.click('dialog#new-task input[placeholder="named by the prompt"]');
       await page.type('lisbon trip');
       if (!(await page.eval(() => !!document.querySelector('dialog#new-task [data-more-options]')))) await page.click('dialog#new-task [data-more]');
       const form = await page.eval(() => ({
@@ -251,6 +251,27 @@ export const newTask: Check[] = [
       await page.click('dialog#delete-worktree button', 'Clear task');
       await page.until('the tile to go', (task: string) => !document.querySelector(`[data-tile][data-session="${task}"]`), id);
       assert.ok(existsSync(`${home}/pitwall/lisbon-trip/.claude/settings.json`), 'the folder stays');
+    },
+  },
+  {
+    name: 'P4.10.standalone-unnamed A task with no repository can be left unnamed: Create takes it once there is a prompt, the hint says the prompt names it, and the server names its folder',
+    async run({ page, mock }) {
+      const home = await mock.home();
+      await page.goto(`${mock.url}/`);
+      await page.until('the tiles', tiles);
+      await openNewTask(page);
+      await pickRepo(page, 'no repo');
+      const create = () => document.querySelector<HTMLButtonElement>('dialog#new-task button[type="submit"]')!.disabled;
+      assert.equal(await page.eval(create), true, 'no name and no prompt');
+      await page.click('dialog#new-task textarea');
+      await page.type('Compare three mortgage offers');
+      assert.equal(await page.eval(create), false, 'a prompt is enough');
+      assert.match((await page.eval(() => document.querySelector('dialog#new-task [data-hint]')?.textContent))!, /Left unnamed, Sonnet names it from the prompt\.$/);
+      await page.click('dialog#new-task button[type="submit"]');
+      const [created] = await logged(mock, 'the new task', (e) => e.method === 'POST' && e.path === '/api/standalone-tasks');
+      assert.deepEqual([created.status, created.body.name], [200, '']);
+      await page.until('its page', () => document.querySelector('#task-sheet h2')?.textContent === 'compare-three-mortgage-offers');
+      assert.ok(existsSync(`${home}/pitwall/compare-three-mortgage-offers/.claude/settings.json`));
     },
   },
   {

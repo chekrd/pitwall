@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { createApp } from './app.ts';
 import { HOST, PORT } from './config.ts';
 import { isStandalone, standaloneFolderOf } from './home.ts';
-import { makeStandaloneFolder, OUTPUT_STYLE } from './standalone.ts';
+import { freeName, makeStandaloneFolder, OUTPUT_STYLE, slugOf } from './standalone.ts';
 
 const app = createApp({ usage: { current: () => null }, ui: { settled: () => null, fresh: async () => null } });
 const BOARD = `${HOST}:${PORT}`;
@@ -28,8 +28,8 @@ test('New task refuses a name that cannot name a folder of its own, or whose fol
   t.after(() => {
     console.error = logged;
   });
-  for (const [name, said] of [['', 'name is required'], ['a/b', 'a/b cannot name a folder'], ['..', '.. cannot name a folder'], ['.', '. cannot name a folder'], ['taken', 'already exists; pick another name']]) {
-    const res = await call('POST', '/api/standalone-tasks', { name, prompt: 'Plan a trip' });
+  for (const [name, said] of [['', 'name the task or give it a prompt'], ['a/b', 'a/b cannot name a folder'], ['..', '.. cannot name a folder'], ['.', '. cannot name a folder'], ['taken', 'already exists; pick another name']]) {
+    const res = await call('POST', '/api/standalone-tasks', { name, prompt: name ? 'Plan a trip' : ' ' });
     assert.notEqual(res.status, 200, name);
     assert.match((await res.json() as { error: string }).error, new RegExp(said.replaceAll('.', '\\.')), name);
   }
@@ -48,4 +48,14 @@ test('a folder under ~/pitwall is a task with no repository, as is any path insi
   const diff = await (await call('GET', `/api/diff?worktree=${encodeURIComponent(path)}`)).json() as { patch: string; stat: unknown };
   assert.deepEqual([diff.patch, diff.stat], ['', { files: 0, insertions: 0, deletions: 0 }]);
   assert.equal(await (await call('GET', `/api/upstream?worktree=${encodeURIComponent(path)}`)).json(), null);
+});
+
+test('a task with no repository left unnamed takes the name Sonnet gives, as a folder name, and a number when that folder is there already', () => {
+  assert.equal(slugOf('  Lisbon Weekend Trip! '), 'lisbon-weekend-trip');
+  assert.equal(slugOf('"q3_budget/review"'), 'q3-budget-review');
+  assert.equal(slugOf('a'.repeat(39) + ' bb'), 'a'.repeat(39));
+  assert.equal(slugOf('...'), '');
+  const taken = new Set(['trip', 'trip-2']);
+  assert.equal(freeName('trip', (n) => taken.has(n)), 'trip-3');
+  assert.equal(freeName('budget', (n) => taken.has(n)), 'budget');
 });

@@ -29,7 +29,7 @@ import { pauser } from '../../server/pause.ts';
 import { UPLOAD_DIR_NAME, UPLOAD_IMAGE_NAME, uploadsDir } from '../../server/uploadPaths.ts';
 import { addParked, editParked, removeParked, turnEnds } from '../../server/parked.ts';
 import { asking } from '../../server/asides.ts';
-import { nextRun, parseSchedule, repeats, scheduler, taskPrompt, type Schedule, type Scheduled, type TaskRequest } from '../../server/schedule.ts';
+import { nameFromPrompt, nextRun, parseSchedule, repeats, scheduler, taskPrompt, type Schedule, type Scheduled, type TaskRequest } from '../../server/schedule.ts';
 import type { Drift } from '../../server/claudeFormat.ts';
 import { readEntry, watchEntry } from '../../server/uiEntry.ts';
 import { cleanBatch, type UxEvent } from '../../server/uxlog.ts';
@@ -51,7 +51,7 @@ import type { FolderView, RepoView } from '../../server/workspace.ts';
 import { prefixRenames, pullRequestUrlOf } from '../../server/git.ts';
 import { refuseLive } from '../isolate.ts';
 import { isStandalone, standaloneRoot } from '../../server/home.ts';
-import { OUTPUT_STYLE } from '../../server/standalone.ts';
+import { freeName, OUTPUT_STYLE } from '../../server/standalone.ts';
 import { addFromTemplate, artifactPage, COMMANDS, DELETE_LOSS, PROJECT_COMMANDS, TEMPLATES, worktreeRootOf, type Template } from './fixtures.ts';
 import { scenarios, type Flag, type Scenario } from './scenarios.ts';
 
@@ -970,7 +970,8 @@ function startTask(req: TaskRequest & { name: string; scheduled?: Scheduled }) {
   const name = (req.name ?? '').trim();
   const text = taskPrompt(req.prompt ?? '', checkUploads(req.files));
   if (req.kind === 'standalone') {
-    if (!name) throw new Error('name is required');
+    if (!name && !req.prompt?.trim()) throw new Error('name the task or give it a prompt');
+    if (!name) return startTask({ ...req, name: freeName(nameFromPrompt(req.prompt), (n) => existsSync(`${standaloneRoot(HOME)}/${n}`)) });
     if (name.includes('/') || name === '.' || name === '..') throw new Error(`${name} cannot name a folder`);
     const path = `${standaloneRoot(HOME)}/${name}`;
     if (existsSync(path)) throw new Error(`${path} already exists; pick another name`);

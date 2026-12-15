@@ -14,7 +14,7 @@ import { ALIASES, EFFORTS, ranHeadless, resolver, settingsFor } from './models.t
 import { scheduler, taskPrompt, type Scheduled, type TaskRequest } from './schedule.ts';
 import * as S from './sessions.ts';
 import { standaloneRoot } from './home.ts';
-import { makeStandaloneFolder } from './standalone.ts';
+import { makeStandaloneFolder, nameStandalone } from './standalone.ts';
 import { checkUploads } from './uploads.ts';
 import { notify, refreshWorkspace, repoView, workspace } from './workspace.ts';
 
@@ -63,11 +63,12 @@ async function startTask(req: NewTask) {
   const files = await checkUploads(req.files);
   const text = taskPrompt(req.prompt ?? '', files);
   if (req.kind === 'standalone') {
-    if (!name) throw new Error('name is required');
-    const path = await makeStandaloneFolder(name);
+    if (!name && !req.prompt?.trim()) throw new Error('name the task or give it a prompt');
+    const title = name || await nameStandalone(req.prompt.trim());
+    const path = await makeStandaloneFolder(title);
     const { model: fallback, real, effortOf } = await resolve(path);
     const running = model ? real(model) : fallback;
-    const claude = { repoId: null, worktree: path, prompt: text || undefined, title: name, model, effort, running: { model: running, effort: effort ?? effortOf(running) }, scheduled: req.scheduled };
+    const claude = { repoId: null, worktree: path, prompt: text || undefined, title, model, effort, running: { model: running, effort: effort ?? effortOf(running) }, scheduled: req.scheduled };
     const sessionId = await S.startClaude(claude).catch(async (err: unknown) => {
       await rm(path, { recursive: true, force: true });
       throw err;

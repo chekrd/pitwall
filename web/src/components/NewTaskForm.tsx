@@ -443,7 +443,9 @@ function NewTaskForm({ repos, done }: { repos: RepoView[]; done?: () => void }) 
   const generated = scheduling && !existing && !f.name.trim() ? nameFromPrompt(f.prompt) : '';
   const name = f.name.trim() || generated;
   const when = whenOf(f);
-  const valid = !uploading(attached) && (existing ? !!branch : ownFolder ? NAME.test(name) && !name.includes('/') : NAME.test(name))
+  // Left unnamed, a task with no repository is named by Sonnet from its prompt.
+  const namedByPrompt = standalone && !name && !!f.prompt.trim();
+  const valid = !uploading(attached) && (existing ? !!branch : namedByPrompt || (ownFolder ? NAME.test(name) && !name.includes('/') : NAME.test(name)))
     && (!scheduling || (!!f.prompt.trim() && !!when && (existing || !name.includes('/'))));
   const main = repo.worktrees.find((w) => w.isMain);
   const list = read?.repoId === repo.id ? read.list : null;
@@ -606,7 +608,7 @@ function NewTaskForm({ repos, done }: { repos: RepoView[]; done?: () => void }) 
         ) : (
           <label className={styles.field} data-explain={standalone ? 'Names the folder Claude works in' : pickedFolder ? 'Names the task folder, and the branch of every worktree Claude opens' : 'Names the worktree folder, and the branch unless you set one'}>
             <span className={styles.caption}>Name</span>
-            <input value={f.name} onChange={(e) => edit({ name: e.currentTarget.value.replace(/\s+/g, '-') })} placeholder={scheduling ? generated || 'named by the prompt' : 'fix-login-redirect'} spellCheck={false} autoComplete="off" />
+            <input value={f.name} onChange={(e) => edit({ name: e.currentTarget.value.replace(/\s+/g, '-') })} placeholder={scheduling ? generated || 'named by the prompt' : standalone ? 'named by the prompt' : 'fix-login-redirect'} spellCheck={false} autoComplete="off" />
           </label>
         )}
         <button type="submit" className={styles.create} disabled={!valid || pending}>
@@ -631,7 +633,7 @@ function NewTaskForm({ repos, done }: { repos: RepoView[]; done?: () => void }) 
           {standalone ? (
             <>
               Starts Claude in <code>{tilde(standaloneRoot(home), home)}/{name || '<name>'}</code>, a folder of its own with no repository, where it answers as the
-              desktop app does and makes documents and diagrams as artifacts. Clear task leaves the folder.
+              desktop app does and makes documents and diagrams as artifacts. Clear task leaves the folder.{!name && ' Left unnamed, Sonnet names it from the prompt.'}
             </>
           ) : pickedFolder ? (
             <>
