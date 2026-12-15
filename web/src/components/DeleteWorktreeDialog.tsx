@@ -102,7 +102,9 @@ export function DeleteWorktreeDialog() {
             </p>
           )}
           {loss?.gone ? (
-            <p>{folder ? 'Its task folder is already gone.' : 'Its worktree is already gone.'}</p>
+            <p>{folder ? 'Its task folder is already gone.' : loss.standalone ? 'Its folder is already gone.' : 'Its worktree is already gone.'}</p>
+          ) : loss?.standalone ? (
+            <p data-standalone>The task has no repository. Its folder stays as it is, with every file Claude made in it.</p>
           ) : loss?.shared ? (
             <p data-shared>
               Another task on the board, archived or not, works in this {target.session.repoId === null ? 'task folder' : 'worktree'} too, so it stays as it is{loss.branch ? `, on ${loss.branch}` : ''}. Clearing that task as well removes it.

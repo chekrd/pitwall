@@ -103,11 +103,11 @@ function counts(tasks: Session[]) {
 }
 
 function TaskLinks({ tasks }: { tasks: Session[] }) {
-  const { repos } = useStore();
+  const { repos, home } = useStore();
   return tasks.map((s, i) => (
     <span key={s.id}>
       {i > 0 && ', '}
-      <button type="button" className={styles.task} onClick={() => openSheet(s.id)}>{sessionLabel(s, locate(repos, s).branch)}</button>
+      <button type="button" className={styles.task} onClick={() => openSheet(s.id)}>{sessionLabel(s, locate(repos, s, home).branch)}</button>
     </span>
   ));
 }

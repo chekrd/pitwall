@@ -1,3 +1,5 @@
+import { existsSync, readdirSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, isAbsolute, join, resolve as pathResolve } from 'node:path';
 import type { RouteInput } from './contract.ts';
@@ -11,6 +13,8 @@ import { rpiInvocation } from './slash.ts';
 import { ALIASES, EFFORTS, ranHeadless, resolver, settingsFor } from './models.ts';
 import { scheduler, taskPrompt, type Scheduled, type TaskRequest } from './schedule.ts';
 import * as S from './sessions.ts';
+import { standaloneRoot } from './home.ts';
+import { makeStandaloneFolder } from './standalone.ts';
 import { checkUploads } from './uploads.ts';
 import { notify, refreshWorkspace, repoView, workspace } from './workspace.ts';
 
@@ -46,6 +50,9 @@ export const startRepoTask = async ({ branch = '', path = '', prompt = '', model
 export const startFolderTask = async ({ prompt = '', model = '', effort = '', ...body }: RouteInput<'POST /api/folder-tasks'>) =>
   inBackground(await startTask({ kind: 'folder', ...body, prompt, model, effort }));
 
+export const startStandaloneTask = async ({ prompt = '', model = '', effort = '', ...body }: RouteInput<'POST /api/standalone-tasks'>) =>
+  inBackground(await startTask({ kind: 'standalone', ...body, prompt, model, effort }));
+
 // A task across a folder of repos starts in an empty task folder; Claude opens a worktree in each repo it changes.
 // A new worktree fetches from origin and a task folder's main checkouts are pulled from it, which takes seconds, so
 // either task starts with its card up and `ready` still to come. What New task can be told right away it is told
@@ -55,6 +62,18 @@ async function startTask(req: NewTask) {
   const name = req.name.trim();
   const files = await checkUploads(req.files);
   const text = taskPrompt(req.prompt ?? '', files);
+  if (req.kind === 'standalone') {
+    if (!name) throw new Error('name is required');
+    const path = await makeStandaloneFolder(name);
+    const { model: fallback, real, effortOf } = await resolve(path);
+    const running = model ? real(model) : fallback;
+    const claude = { repoId: null, worktree: path, prompt: text || undefined, title: name, model, effort, running: { model: running, effort: effort ?? effortOf(running) }, scheduled: req.scheduled };
+    const sessionId = await S.startClaude(claude).catch(async (err: unknown) => {
+      await rm(path, { recursive: true, force: true });
+      throw err;
+    });
+    return { path, sessionId, ready: Promise.resolve() };
+  }
   // The task folder rpi writes to: a branch's name is known before its worktree is. The commands a checkout lists are
   // its repository's own and the user's, so the main checkout or the folder tells how rpi is invoked.
   const checkout = req.kind === 'folder' ? req.folder : repoView(req.repoId)?.path;
@@ -104,9 +123,11 @@ async function startTask(req: NewTask) {
   return { path, sessionId: id, ready };
 }
 
-// Every name a run could clash with: tasks, their worktree folders and the branches checked out.
+// Every name a run could clash with: tasks, their worktree folders, the branches checked out and the folders of tasks
+// with no repository, which outlast them.
 const takenNames = () => new Set([
   ...sessions.all().flatMap((s) => [s.title ?? '', s.worktree.split('/').at(-1)!]),
+  ...(existsSync(standaloneRoot(homedir())) ? readdirSync(standaloneRoot(homedir())) : []),
   ...workspace().flatMap((r) => r.worktrees.flatMap((w) => [w.branch ?? '', w.path.split('/').at(-2)!])),
 ]);
 

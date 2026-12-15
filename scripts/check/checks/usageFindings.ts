@@ -257,7 +257,7 @@ export const usageFindings: Check[] = [
     },
   },
   {
-    name: 'M1 New task across a folder of repos: the picker lists the folder first, which hides the worktree options and says where Claude starts; ⌘↵ starts it in an empty task folder; the worktrees Claude opens show in the facts, each PR it opens shows as its own chip named by its repository and linked, the Diff groups them by repository, the tile names the repositories it works in and their branch, and Clear task names each worktree and its loss, counts no .DS_Store Finder left in the folder as one, and clears them all',
+    name: 'M1 New task across a folder of repos: the picker lists the folder first after No repository, which hides the worktree options and says where Claude starts; ⌘↵ starts it in an empty task folder; the worktrees Claude opens show in the facts, each PR it opens shows as its own chip named by its repository and linked, the Diff groups them by repository, the tile names the repositories it works in and their branch, and Clear task names each worktree and its loss, counts no .DS_Store Finder left in the folder as one, and clears them all',
     async run({ page, mock, shot }) {
       const submit = () => document.querySelector('dialog#new-task textarea')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
       await page.goto(`${mock.url}/`);
@@ -267,11 +267,11 @@ export const usageFindings: Check[] = [
       await page.click('dialog#new-task button[aria-haspopup="listbox"]');
       await page.until('the picker, its filter focused', () => !!document.querySelector('#new-task [data-repo-picker]:popover-open') &&
         document.activeElement === document.querySelector('#new-task [data-repo-picker] input'));
-      const first = await page.eval(() => {
-        const option = document.querySelector('#new-task [data-repo-picker] [role="option"]');
-        return { folder: option?.hasAttribute('data-folder'), text: option?.textContent };
-      });
-      assert.deepEqual(first, { folder: true, text: 'code~/code3 repositories · Claude picks which to change' });
+      const first = await page.eval(() => [...document.querySelectorAll('#new-task [data-repo-picker] [role="option"]')].slice(0, 2).map((option) => ({ folder: option.hasAttribute('data-folder'), text: option.textContent })));
+      assert.deepEqual(first, [
+        { folder: false, text: 'No repository~/pitwallAs in the desktop app: artifacts and files, no git' },
+        { folder: true, text: 'code~/code3 repositories · Claude picks which to change' },
+      ]);
       await page.type('code');
       await page.key('Enter');
       await page.until('the picker to close', () => !document.querySelector('#new-task [data-repo-picker]:popover-open'));
@@ -288,6 +288,10 @@ export const usageFindings: Check[] = [
         hint: 'Starts Claude in ~/code/worktrees/cart-api, where it reads billing-api, docs-site, storefront and opens a worktree on the branch cart-api in each one it changes.',
       });
       await shot('new-task-folder');
+      await page.until('the folder\'s model choices read, so Opus is what Claude Code picks by itself', () => {
+        const first = document.querySelector('dialog#new-task select option')?.textContent;
+        return !!first && first !== 'Default';
+      });
       await page.eval(submit);
       const [created] = await logged(mock, 'the folder task', (e) => e.method === 'POST' && e.path === '/api/folder-tasks');
       const home = await mock.home();

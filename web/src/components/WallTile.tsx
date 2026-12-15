@@ -5,6 +5,7 @@ import { promptOf } from '../answers.ts';
 import { openSheet, sessionPath } from '../router.ts';
 import type { RepoView, Session } from '../types.ts';
 import { useBusy } from '../sends.ts';
+import { useStoreOf } from '../store.ts';
 import { ago, attentionOf, decisionOf, locate, sessionLabel, shownOf, type Attention } from '../util.ts';
 import { Clock } from './Clock.tsx';
 import { ClearButton, SessionMenu } from './SessionMenu.tsx';
@@ -27,7 +28,7 @@ function textOf(s: Session, attention: Attention) {
 // The whole tile opens the task's page, where a decision is answered, through a click on the article rather than a
 // link stretched over it, which would sit above every label and hide its tooltip.
 export function WallTile({ session, repos }: { session: Session; repos: RepoView[] }) {
-  const { place, worktree, branch } = locate(repos, session);
+  const { place, worktree, branch } = locate(repos, session, useStoreOf((st) => st.home));
   const name = sessionLabel(session, branch);
   const attention = attentionOf(session);
   const archived = session.archived;

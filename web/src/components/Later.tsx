@@ -8,6 +8,7 @@ import { active, type Request } from '../outbox.ts';
 import { hold, useSends } from '../sends.ts';
 import { useStore } from '../store.ts';
 import type { ActionBody, CodeRef, Parked, Session } from '../types.ts';
+import { isStandalone } from '../util.ts';
 import { AsideList, askAside, canAsk, MAX_ASIDES, ownAsides } from './Asides.tsx';
 import { explain, TIPS, type Explanation } from './explain.ts';
 import { ModelPicker, useModelChoices, useStoredPick } from './ModelPicker.tsx';
@@ -129,10 +130,12 @@ export function LaterActions({ session }: { session: Session }) {
   const draft = useDraft(session.id);
   const [pick, choose] = useStoredPick('pitwall:aside-choices');
   // A task across a folder runs in <folder>/worktrees/<task>, and the folder's settings are the ones it reads.
-  const folder = useStore().folders.find((f) => session.repoId === null && session.worktree.startsWith(`${f.path}/worktrees/`));
+  const { folders, home } = useStore();
+  const folder = folders.find((f) => session.repoId === null && session.worktree.startsWith(`${f.path}/worktrees/`));
+  const standalone = isStandalone(session, home);
   const choices = useModelChoices(
-    session.repoId !== null ? `repo:${session.repoId}` : `folder:${folder?.path}`,
-    session.repoId !== null ? `/api/repos/${session.repoId}/models` : folder ? `/api/folders/models?path=${encodeURIComponent(folder.path)}` : null,
+    session.repoId !== null ? `repo:${session.repoId}` : standalone ? 'standalone' : `folder:${folder?.path}`,
+    session.repoId !== null ? `/api/repos/${session.repoId}/models` : standalone ? '/api/standalone/models' : folder ? `/api/folders/models?path=${encodeURIComponent(folder.path)}` : null,
   );
   // A draft and a question are text only; files attached go with a message sent now.
   const ready = !!draft.text.trim() && !draft.files.length;

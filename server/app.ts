@@ -24,12 +24,14 @@ import { contentType } from './rpi.ts';
 import { RegenerateRefused } from './regenerate.ts';
 import { openDecision, Refusal } from './decision.ts';
 import { folderDiff } from './folderTasks.ts';
-import { fullDiff, listBranches, repoRoot, upstreamOf } from './git.ts';
+import { fullDiff, listBranches, repoRoot, upstreamOf, type FullDiff } from './git.ts';
 import { handleMcp } from './mcp.ts';
 import { clearing, deleteWorktree, deleteWorktreeLoss, dismissTerminalNotice, hideRepo, removeWorktreeAndSessions, terminalNotices } from './removal.ts';
 import { nextRun, parseSchedule, repeats } from './schedule.ts';
 import * as S from './sessions.ts';
-import { modelChoices, plan, startFolderTask, startRepoTask } from './tasks.ts';
+import { standaloneRoot } from './home.ts';
+import { isStandaloneFolder } from './standalone.ts';
+import { modelChoices, plan, startFolderTask, startRepoTask, startStandaloneTask } from './tasks.ts';
 import { UPLOAD_DIR_NAME, UPLOAD_IMAGE_NAME, UPLOAD_IMAGE_TYPES } from './uploadPaths.ts';
 import { checkUploads, MAX_BYTES, saveUpload } from './uploads.ts';
 import type { Usage } from './usage.ts';
@@ -79,8 +81,14 @@ const repoOfWorktree = (worktree: string) => {
   return repo;
 };
 
-const diffOf = (worktree: string, opts: { paths?: string[] } = {}) =>
+const NO_DIFF: FullDiff = { base: 'no repository', mergeBase: '', patch: '', stat: { files: 0, insertions: 0, deletions: 0 } };
+
+// A task with no repository has nothing to diff.
+const noRepository = (worktree: string) => isStandaloneFolder(worktree) && !workspace().some((r) => r.worktrees.some((w) => w.path === worktree));
+
+const diffOf = async (worktree: string, opts: { paths?: string[] } = {}) =>
   taskFolderOf(worktree) ? folderDiff(worktree, opts)
+    : noRepository(worktree) ? NO_DIFF
     : fullDiff(worktree, repoOfWorktree(worktree).base, opts);
 
 const decodedPath = (segments: string[]) => {
@@ -250,6 +258,10 @@ export function createApp({ usage, ui }: AppDeps) {
   // Tasks: starting them, now or on a schedule, and removing their worktrees.
 
   app.post('/api/folder-tasks', async (c) => c.json((await startFolderTask(await read(c, 'POST /api/folder-tasks'))) satisfies Responses['POST /api/folder-tasks']));
+
+  app.get('/api/standalone/models', async (c) => c.json((await modelChoices(standaloneRoot(homedir()))) satisfies Responses['GET /api/standalone/models']));
+
+  app.post('/api/standalone-tasks', async (c) => c.json((await startStandaloneTask(await read(c, 'POST /api/standalone-tasks'))) satisfies Responses['POST /api/standalone-tasks']));
 
   app.post('/api/worktrees', async (c) => c.json((await startRepoTask(await read(c, 'POST /api/worktrees'))) satisfies Responses['POST /api/worktrees']));
 
@@ -478,7 +490,7 @@ export function createApp({ usage, ui }: AppDeps) {
 
   app.get('/api/upstream', async (c) => {
     const worktree = c.req.query('worktree') ?? '';
-    return c.json((taskFolderOf(worktree) ? null : await upstreamOf(worktree, repoOfWorktree(worktree).base)) satisfies Responses['GET /api/upstream']);
+    return c.json((taskFolderOf(worktree) || noRepository(worktree) ? null : await upstreamOf(worktree, repoOfWorktree(worktree).base)) satisfies Responses['GET /api/upstream']);
   });
 
   app.get('/api/diff', async (c) => {

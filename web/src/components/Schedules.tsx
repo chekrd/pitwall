@@ -11,7 +11,8 @@ import { toast, UNDO_KBD } from './Toasts.tsx';
 function Row({ schedule: s }: { schedule: Schedule }) {
   const { repos, folders, sessions } = useStore();
   const [busy, setBusy] = useState(false);
-  const where = s.task.kind === 'folder'
+  const where = s.task.kind === 'standalone' ? 'No repository'
+    : s.task.kind === 'folder'
     ? folders.find((f) => f.path === (s.task as { folder: string }).folder)?.name ?? s.task.folder
     : repos.find((r) => r.id === (s.task as { repoId: number }).repoId)?.name ?? 'a removed repository';
   const mode = s.task.kind === 'repo' && s.task.existingBranch ? ` on ${s.task.branch}` : '';

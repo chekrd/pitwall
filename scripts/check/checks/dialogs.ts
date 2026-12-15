@@ -142,7 +142,7 @@ export const dialogs: Check[] = [
     },
   },
   {
-    name: 'P4.repo-filter New task\'s repository picker lists folders of repositories first, then repositories, by name, and filters by typing: by name or path, arrows and Enter pick, a letter on the closed button opens it already filtered, and no match says so',
+    name: 'P4.repo-filter New task\'s repository picker lists No repository first, then folders of repositories, then repositories, by name, and filters by typing: by name or path, arrows and Enter pick, a letter on the closed button opens it already filtered, and no match says so',
     async run({ page, mock, shot }) {
       const picker = '#new-task [data-repo-picker]';
       const shown = (picker: string) => [...document.querySelectorAll(`${picker} [role="option"]`)].map((o) => o.querySelector('strong')?.textContent);
@@ -152,7 +152,7 @@ export const dialogs: Check[] = [
       await openNewTask(page);
       await page.click('dialog#new-task button[aria-haspopup="listbox"]');
       await page.until('the filter focused', (picker: string) => document.activeElement === document.querySelector(`${picker} input`), picker);
-      assert.deepEqual(await page.eval(shown, picker), ['code', 'billing-api', 'docs-site', 'pitwall', 'storefront']);
+      assert.deepEqual(await page.eval(shown, picker), ['No repository', 'code', 'billing-api', 'docs-site', 'pitwall', 'storefront']);
       await page.type('code/');
       await page.until('the repositories under ~/code', (picker: string) => document.querySelectorAll(`${picker} [role="option"]`).length === 3, picker);
       await page.key('ArrowDown');
@@ -173,7 +173,7 @@ export const dialogs: Check[] = [
 
       await page.click('dialog#new-task button[aria-haspopup="listbox"]');
       await page.until('the filter, empty again', (picker: string) => document.querySelector<HTMLInputElement>(`${picker} input`)?.value === '' &&
-        document.querySelectorAll(`${picker} [role="option"]`).length === 5, picker);
+        document.querySelectorAll(`${picker} [role="option"]`).length === 6, picker);
       await page.type('nothing-like-it');
       await page.until('the empty note', (picker: string) => document.querySelector(`${picker} p`)?.textContent === 'No repository matches “nothing-like-it”', picker);
       await page.key('Enter');

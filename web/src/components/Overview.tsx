@@ -13,7 +13,7 @@ import type { Link, RepoView, Session } from '../types.ts';
 import { guarded, signature, useDecision, useGuard, useKeyed } from '../useDecision.ts';
 import { isEditable, useFront, type Front } from '../useKeys.ts';
 import { track } from '../ux.ts';
-import { ago, attentionOf, contextUse, decisionOf, effortName, folderTaskOf, isDelivered, menuStuck, modelName, shortUrl, tilde, worktreeName } from '../util.ts';
+import { ago, attentionOf, contextUse, decisionOf, effortName, folderTaskOf, isDelivered, isStandalone, menuStuck, modelName, shortUrl, tilde, worktreeName } from '../util.ts';
 import { Clock } from './Clock.tsx';
 import { useCopy } from './CopyButton.tsx';
 import { Composer, readyPaths, uploading, useDraft } from './Composer.tsx';
@@ -281,7 +281,8 @@ function switchModel(session: Session, name: string, alias: string) {
   void hold(session, typed(null, RETRY_TURN, [], null), name, { box: false });
 }
 
-function clearingNote(session: Session, folderTask: unknown, repo: RepoView | undefined) {
+function clearingNote(session: Session, folderTask: unknown, repo: RepoView | undefined, standalone: boolean) {
+  if (standalone) return 'Claude is quitting; the task leaves the board once it has, and its folder stays with everything in it.';
   const own = repo?.worktrees.find((w) => w.path === session.worktree);
   if (!folderTask && (!own || own.isMain)) return 'Claude is quitting; the task leaves the board once it has.';
   return `Claude quits and ${folderTask ? 'the task folder' : 'the worktree'} is being removed, which takes a while for a large checkout; the task leaves the board once it is gone.`;
@@ -377,7 +378,8 @@ function ContextGauge({ session }: { session: Session }) {
 
 export function Overview({ session, name, branch, repo }: { session: Session; name: string; branch?: string | undefined; repo?: RepoView | undefined }) {
   const { home, repos } = useStore();
-  const task = folderTaskOf(repos, session);
+  const task = folderTaskOf(repos, session, home);
+  const standalone = isStandalone(session, home);
   const busy = useBusy();
   const { activity } = session;
   const attention = attentionOf(session);
@@ -426,7 +428,7 @@ export function Overview({ session, name, branch, repo }: { session: Session; na
               <span className={styles.spinner} aria-hidden />
               <div className={styles.step}>
                 <strong>Clearing the task</strong>
-                <span>{clearingNote(session, task, repo)}</span>
+                <span>{clearingNote(session, task, repo, standalone)}</span>
               </div>
             </section>
           )}
@@ -524,7 +526,12 @@ export function Overview({ session, name, branch, repo }: { session: Session; na
                   <dd>{repo.name}</dd>
                 </>
               )}
-              {task ? (
+              {standalone ? (
+                <>
+                  <dt data-explain="The task has no repository: Claude works in this folder of its own, which Clear task leaves with everything in it">Folder</dt>
+                  <dd data-standalone-folder><Copy value={session.worktree} shown={tilde(session.worktree, home)} what="Folder path" /></dd>
+                </>
+              ) : task ? (
                 <>
                   <dt data-explain="The folder of repositories the task works across">Folder</dt>
                   <dd>{task.folder}</dd>

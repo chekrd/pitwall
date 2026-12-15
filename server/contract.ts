@@ -33,12 +33,14 @@ const repoTask = z.strictObject({
 const folderTask = z.strictObject({
   folder: z.string(), name: z.string(), prompt: z.string().optional(), files, model: z.string().optional(), effort: z.string().optional(), workflow,
 });
+const standaloneTask = z.strictObject({ name: z.string(), prompt: z.string().optional(), files, model: z.string().optional(), effort: z.string().optional() });
 const scheduledTask = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('repo'), repoId: z.number().int(), existingBranch: z.boolean(), branch: z.string(), path: z.string(), prompt: z.string(), files,
     model: z.string(), effort: z.string(), workflow,
   }),
   z.strictObject({ kind: z.literal('folder'), folder: z.string(), prompt: z.string(), files, model: z.string(), effort: z.string(), workflow }),
+  z.strictObject({ kind: z.literal('standalone'), prompt: z.string(), files, model: z.string(), effort: z.string() }),
 ]) satisfies z.ZodType<TaskRequest>;
 
 const when = z.union([z.strictObject({ at: z.number() }), z.strictObject({ time: z.string(), days: z.array(z.number()) })]);
@@ -119,6 +121,7 @@ export const bodies = {
   'DELETE /api/roots': z.strictObject({ path: z.string() }),
   'PATCH /api/repos/:id': repoSettings,
   'POST /api/folder-tasks': folderTask,
+  'POST /api/standalone-tasks': standaloneTask,
   'POST /api/worktrees': repoTask,
   'DELETE /api/worktrees': z.strictObject({ repoId: z.number().int(), path: z.string(), force: z.boolean().optional(), deleteBranch: z.boolean().optional() }),
   'POST /api/schedules': z.strictObject({ name: z.string(), task: scheduledTask, when }),
@@ -154,6 +157,8 @@ export interface Responses {
   'GET /api/repos/:id/models': Models;
   'GET /api/folders/models': Models;
   'POST /api/folder-tasks': Started;
+  'GET /api/standalone/models': Models;
+  'POST /api/standalone-tasks': Started;
   'POST /api/worktrees': Started;
   'DELETE /api/worktrees': void;
   'POST /api/schedules': Schedule;

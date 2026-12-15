@@ -105,7 +105,7 @@ test('a model id reads as its family and version', () => {
 
 test('a task is placed in its repository on its branch; a removed worktree reads as its task folder, not the repository folder git-wt ends it with', () => {
   const repo = { id: 1, path: '/g/client', name: 'client', worktrees: [{ path: '/g/client', branch: 'main' }, { path: '/g/worktrees/asset/client', branch: 'asset' }] } as RepoView;
-  const at = (worktree: string, repoId: number | null = 1) => locate([repo], session('s', { repoId, worktree }));
+  const at = (worktree: string, repoId: number | null = 1) => locate([repo], session('s', { repoId, worktree }), '/Users/me');
   assert.deepEqual([at('/g/worktrees/asset/client').place, at('/g/worktrees/asset/client').branch], ['client', 'asset']);
   assert.equal(at('/g/worktrees/gone/client').branch, 'gone');
   assert.equal(at('/g/worktrees/spike').branch, 'spike');
@@ -114,10 +114,17 @@ test('a task is placed in its repository on its branch; a removed worktree reads
 test('a folder task is placed in the repositories it opened worktrees in, on their branches, and in its folder before it opened any', () => {
   const client = { id: 1, path: '/k/client', name: 'client', worktrees: [{ path: '/k/client', branch: 'main', isMain: true }, { path: '/k/worktrees/fix/client', branch: 'fix', isMain: false }] } as RepoView;
   const api = { id: 2, path: '/k/api', name: 'api', worktrees: [{ path: '/k/api', branch: 'main', isMain: true }, { path: '/k/worktrees/fix/api', branch: 'fix-api', isMain: false }] } as RepoView;
-  const fix = locate([client, api], session('s', { repoId: null, worktree: '/k/worktrees/fix' }));
+  const fix = locate([client, api], session('s', { repoId: null, worktree: '/k/worktrees/fix' }), '/Users/me');
   assert.deepEqual([fix.place, fix.branch], ['client, api', 'fix, fix-api']);
-  const fresh = locate([client, api], session('s', { repoId: null, worktree: '/k/worktrees/new' }));
+  const fresh = locate([client, api], session('s', { repoId: null, worktree: '/k/worktrees/new' }), '/Users/me');
   assert.deepEqual([fresh.place, fresh.branch], ['k', 'new']);
+});
+
+test('a task with no repository is placed in no repository and named by its folder under ~/pitwall; a folder task in a folder of repos at ~/pitwall is not one', () => {
+  const notes = locate([], session('s', { repoId: null, worktree: '/Users/me/pitwall/trip-plan' }), '/Users/me');
+  assert.deepEqual([notes.standalone, notes.place, notes.branch, notes.task], [true, 'No repository', 'trip-plan', null]);
+  const fix = locate([], session('s', { repoId: null, worktree: '/Users/me/pitwall/worktrees/fix' }), '/Users/me');
+  assert.deepEqual([fix.standalone, fix.place, fix.branch], [false, 'pitwall', 'fix']);
 });
 
 test('share keeps each part equal to the one before as that very object: a session, a list, a field; a changed session is new, and its unchanged parts stay', () => {

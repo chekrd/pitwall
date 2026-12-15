@@ -11,6 +11,7 @@ import { deleteWorktree, deleteWorktreeLoss, dismissTerminalNotice, io, terminal
 import { looseFiles } from './looseFiles.ts';
 import { claudeOf } from './sessions.ts';
 import { makeTaskFolder, openWorktree } from './folderTasks.ts';
+import { makeStandaloneFolder } from './standalone.ts';
 import { refreshWorkspace } from './workspace.ts';
 
 const env = {
@@ -248,4 +249,17 @@ test('a terminal app that fails for another reason gets a notice with its error,
   await quietly(() => deleteWorktree('broken'));
   assert.ok(!existsSync(worktree));
   assert.deepEqual(terminalNotices().map(({ permission, error }) => ({ permission, error })), [{ permission: false, error: 'Ghostty failed: Ghostty got an error: Connection is invalid. (-609)' }]);
+});
+
+test('Clear task on a task with no repository stops its Claude and takes it off the board, but keeps its folder and what Claude made there', async () => {
+  const path = await makeStandaloneFolder('keep-my-files');
+  writeFileSync(join(path, 'report.md'), 'made by Claude');
+  task('standalone', null, path, 4242);
+  running('standalone', 4242, path);
+  const loss = await deleteWorktreeLoss('standalone');
+  assert.deepEqual([loss.standalone, loss.checkout, loss.files, loss.commits, loss.gone], [true, true, 0, 0, undefined]);
+  await deleteWorktree('standalone');
+  assert.deepEqual(signalled, [4242]);
+  assert.equal(sessions.get('standalone'), undefined);
+  assert.ok(existsSync(join(path, 'report.md')));
 });

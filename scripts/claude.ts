@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { installRpi } from './plugins.ts';
-import { installSkills as installUserSkills, SKILL_NAMES } from './skills.ts';
+import { installOutputStyles as installUserStyles, installSkills as installUserSkills, OUTPUT_STYLE_FILES, SKILL_NAMES } from './skills.ts';
 import { ARTIFACT_TOOL, ARTIFACT_TOOL_NAME, ASK_TOOL, ASK_TOOL_NAME, MCP_SERVER_NAME, OLD_MCP_SERVER_NAMES, OPEN_WORKTREE_TOOL_NAME, ORIGIN, ROOT, ROUND_TOOL_NAME } from '../server/config.ts';
 
 const SETTINGS = join(homedir(), '.claude', 'settings.json');
@@ -31,6 +31,8 @@ const TOOLS = [ASK_TOOL_NAME, ROUND_TOOL_NAME, ARTIFACT_TOOL_NAME, OPEN_WORKTREE
 const SKILLS = join(ROOT, 'config', 'skills');
 const USER_SKILLS = join(homedir(), '.claude', 'skills');
 const installSkills = (connect: boolean) => installUserSkills(connect, { from: SKILLS, to: USER_SKILLS, pitwall: ROOT });
+const USER_STYLES = join(homedir(), '.claude', 'output-styles');
+const installStyles = (connect: boolean) => installUserStyles(connect, { from: join(ROOT, 'config', 'output-styles'), to: USER_STYLES });
 
 const removeServer = (name: string) => {
   try {
@@ -68,13 +70,15 @@ switch (process.argv[2]) {
     claude('mcp', 'add', '--scope', 'user', '--transport', 'http', MCP_SERVER_NAME, `${ORIGIN}/mcp`);
     editSettings(true);
     installSkills(true);
+    installStyles(true);
     addRpi();
-    console.log(`allowed ${TOOLS.join(', ')} and added Pitwall's hooks (${Object.keys(HOOKS).join(', ')}) in ${SETTINGS}; copied the skills ${SKILL_NAMES.join(', ')} to ${USER_SKILLS}\nRunning Claude sessions get the tools after a restart or /mcp reconnect.`);
+    console.log(`allowed ${TOOLS.join(', ')} and added Pitwall's hooks (${Object.keys(HOOKS).join(', ')}) in ${SETTINGS}; copied the skills ${SKILL_NAMES.join(', ')} to ${USER_SKILLS} and the output styles ${OUTPUT_STYLE_FILES.join(', ')} to ${USER_STYLES}\nRunning Claude sessions get the tools after a restart or /mcp reconnect.`);
     break;
   case 'disconnect':
     removeServer(MCP_SERVER_NAME);
     editSettings(false);
     installSkills(false);
+    installStyles(false);
     break;
   default:
     console.error('usage: claude.ts connect | disconnect');

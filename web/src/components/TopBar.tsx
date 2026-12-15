@@ -36,9 +36,9 @@ export interface Next {
 
 // The first task in the Wall's order that waits for a decision, but the one open now; absent when none waits.
 export function NextDecision({ next: { next, count }, className }: { next: Next; className?: string }) {
-  const { repos } = useStore();
+  const { repos, home } = useStore();
   if (!next) return null;
-  const name = sessionLabel(next, locate(repos, next).branch);
+  const name = sessionLabel(next, locate(repos, next, home).branch);
   return (
     <button type="button" className={className} data-next-decision data-ux="next decision" data-explain={`Open ${name}, the next task that waits for a decision (D)`} onClick={() => openSheet(next.id, 'overview')}>
       Next decision <span className={styles.count}>{count}</span> <kbd>D</kbd>

@@ -12,6 +12,7 @@ import * as terminal from './terminal.ts';
 import * as tmux from './tmux.ts';
 import { ttyOf, withoutAdopting } from './ingest.ts';
 import { claudeOf, dropAsides, must } from './sessions.ts';
+import { standaloneTask } from './standalone.ts';
 import { notify, refreshWorkspace, repoView, taskWorktrees, workspace, type RepoView, type WorktreeView } from './workspace.ts';
 
 // What reaches processes and terminals, which tests replace.
@@ -37,6 +38,8 @@ export interface WorktreeLoss {
   shared?: true;
   // Its worktree or task folder was removed already, outside the board.
   gone?: boolean;
+  // A task with no repository, whose folder Clear keeps with whatever Claude made in it.
+  standalone?: true;
   // A task across a folder of repos: what each of its worktrees would lose, and how many files lie outside them.
   repos?: { name: string; branch: string | null; deletesBranch: boolean; files: number; commits: number }[];
   loose?: number;
@@ -161,14 +164,15 @@ const longLived = (repo: RepoView, branch: string) =>
 const sharedWith = (s: Session) => sessions.all().some((o) => o.id !== s.id && inside(s.worktree, o.worktree));
 
 // What Clear task would do: remove the task folder, remove the worktree, or keep where the task works, which is the
-// main checkout, a worktree another task shares, or one already gone.
+// main checkout, a worktree another task shares, one already gone, or the folder of a task with no repository.
 type Plan =
   | { kind: 'folder' }
+  | { kind: 'standalone' }
   | { kind: 'worktree'; repo: RepoView; worktree: WorktreeView }
   | { kind: 'gone' | 'checkout' | 'shared'; branch: string | null };
 
 function planFor(s: Session): Plan {
-  if (s.repoId === null) return sharedWith(s) ? { kind: 'shared', branch: null } : { kind: 'folder' };
+  if (s.repoId === null) return standaloneTask(s) ? { kind: 'standalone' } : sharedWith(s) ? { kind: 'shared', branch: null } : { kind: 'folder' };
   const repo = repoView(s.repoId);
   const worktree = repo?.worktrees.find((w) => w.path === s.worktree);
   if (!repo || !worktree) return { kind: 'gone', branch: null };
@@ -182,6 +186,7 @@ export async function deleteWorktreeLoss(id: string): Promise<WorktreeLoss> {
   const s = must(id);
   const plan = planFor(s);
   if (plan.kind === 'folder') return taskFolderLoss(s.worktree);
+  if (plan.kind === 'standalone') return { branch: null, deletesBranch: false, files: 0, commits: 0, checkout: true, standalone: true, ...(!existsSync(s.worktree) && { gone: true }) };
   if (plan.kind !== 'worktree') {
     return {
       branch: plan.branch, deletesBranch: false, files: 0, commits: 0, checkout: true,
@@ -247,7 +252,8 @@ const UNAPPROVED_LOSS = 'not everything is pushed: approve throwing it away in C
 const losesWork = (loss: WorktreeLoss) => !loss.gone && !loss.checkout && loss.files + loss.commits > 0;
 
 // Clear task: in a worktree of its own, everything in it goes, the worktree and its branch too. In the main checkout,
-// which other Claudes may share, in a worktree another task works in too, or in one already removed, only the task's
+// which other Claudes may share, in a worktree another task works in too, in one already removed, or in the folder of a
+// task with no repository, which holds what Claude made for you, only the task's
 // Claude and terminals go, with the task. A hidden terminal goes by its name: the Claude in it may have moved on to
 // another conversation, which leaves the task without its pid. Work no remote has goes only with the approval the
 // confirmation asks for.

@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api } from '../api.ts';
 import { SHEET_DIALOG } from '../keys.ts';
 import { closeSheet, openerOfTask, showTab, type Route, type Tab } from '../router.ts';
-import { useStore } from '../store.ts';
+import { useStore, useStoreOf } from '../store.ts';
 import type { RepoView, Session, Upstream } from '../types.ts';
 import { useBusy } from '../sends.ts';
 import { locate, sessionLabel, shownOf } from '../util.ts';
@@ -24,11 +24,11 @@ import { toast } from './Toasts.tsx';
 // The task's own page follows the route: a task URL opens it over the Wall, and Esc, the back button or Back return
 // to the Wall.
 export function TaskSheet({ route }: { route: Route }) {
-  const { sessions, repos, link } = useStore();
+  const { sessions, repos, link, home } = useStore();
   const page = useRef<HTMLElement>(null);
   const sheet = route.sheet;
   const session = sheet ? sessions.find((s) => s.id === sheet.id) : undefined;
-  const name = session ? sessionLabel(session, locate(repos, session).branch) : 'Task';
+  const name = session ? sessionLabel(session, locate(repos, session, home).branch) : 'Task';
   const id = sheet?.id;
   const gone = !!sheet && link !== 'connecting' && !session;
 
@@ -72,16 +72,16 @@ interface BodyProps {
 }
 
 function Body({ session, name, repos, tab, item, view }: BodyProps) {
-  const { repo, worktree, branch } = locate(repos, session);
+  const { repo, worktree, branch, standalone } = locate(repos, session, useStoreOf((st) => st.home));
   const attention = shownOf(session, useBusy());
   const stat = session.diffstat;
   const tabs: { key: Tab; label: string; kbd: string }[] = [
     { key: 'overview', label: 'Overview', kbd: '1' },
     { key: 'conversation', label: 'Conversation', kbd: '2' },
-    { key: 'diff', label: 'Diff', kbd: '3' },
+    ...(standalone ? [] : [{ key: 'diff' as const, label: 'Diff', kbd: '3' }]),
     ...(session.artifacts.length ? [{ key: 'artifacts' as const, label: `Artifacts (${artifactGroups(session.artifacts).length})`, kbd: '4' }] : []),
     ...(session.workflow ? [{ key: 'documents' as const, label: `Documents (${session.workflow.documents})`, kbd: '5' }] : []),
-    ...(session.architecture ? [{ key: 'architecture' as const, label: 'Architecture', kbd: '6' }] : []),
+    ...(session.architecture && !standalone ? [{ key: 'architecture' as const, label: 'Architecture', kbd: '6' }] : []),
   ];
   const current = tabs.some((t) => t.key === tab) ? tab : 'overview';
 

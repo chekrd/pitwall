@@ -1,7 +1,7 @@
 import { HOME } from './home.ts';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo, Socket } from 'node:net';
@@ -50,6 +50,8 @@ import { ownCheckouts } from '../../server/checkouts.ts';
 import type { FolderView, RepoView } from '../../server/workspace.ts';
 import { prefixRenames, pullRequestUrlOf } from '../../server/git.ts';
 import { refuseLive } from '../isolate.ts';
+import { isStandalone, standaloneRoot } from '../../server/home.ts';
+import { OUTPUT_STYLE } from '../../server/standalone.ts';
 import { addFromTemplate, artifactPage, COMMANDS, DELETE_LOSS, PROJECT_COMMANDS, TEMPLATES, worktreeRootOf, type Template } from './fixtures.ts';
 import { scenarios, type Flag, type Scenario } from './scenarios.ts';
 
@@ -668,7 +670,7 @@ const actions: ActionHandlers<Session> = {
       if (!loss.gone && !loss.checkout && loss.files + loss.commits > 0) throw new Error('not everything is pushed: approve throwing it away in Clear task');
     }
     const worktree = repoOf(s.repoId)?.worktrees.find((w) => w.path === s.worktree);
-    const path = (s.repoId === null || (worktree && !worktree.isMain)) && !sharedWith(s) ? s.worktree : null;
+    const path = ((s.repoId === null && !isStandalone(s, HOME)) || (worktree && !worktree.isMain)) && !sharedWith(s) ? s.worktree : null;
     const ids = (path ? state.sessions.filter((o) => o.worktree === path || o.worktree.startsWith(`${path}/`)) : [s]).map((o) => o.id);
     const hold = clearHold;
     return clearing.run(path ?? `task:${s.id}`, ids, async () => {
@@ -731,6 +733,7 @@ async function deleteLoss(s: Session): Promise<WorktreeLoss> {
   const repo = repoOf(s.repoId);
   const worktree = repo?.worktrees.find((w) => w.path === s.worktree);
   const shared = { deletesBranch: false, files: 0, commits: 0, checkout: true as const, shared: true as const };
+  if (isStandalone(s, HOME)) return { branch: null, deletesBranch: false, files: 0, commits: 0, checkout: true, standalone: true };
   if (s.repoId === null && sharedWith(s)) return { branch: null, ...shared };
   if (s.repoId === null) {
     const repos = taskWorktrees(s.worktree).map(({ repo: r, worktree: w }, i) => ({
@@ -966,6 +969,15 @@ function startTask(req: TaskRequest & { name: string; scheduled?: Scheduled }) {
   const effort = req.effort || MODELS.efforts[req.model ?? ''] || undefined;
   const name = (req.name ?? '').trim();
   const text = taskPrompt(req.prompt ?? '', checkUploads(req.files));
+  if (req.kind === 'standalone') {
+    if (!name) throw new Error('name is required');
+    if (name.includes('/') || name === '.' || name === '..') throw new Error(`${name} cannot name a folder`);
+    const path = `${standaloneRoot(HOME)}/${name}`;
+    if (existsSync(path)) throw new Error(`${path} already exists; pick another name`);
+    mkdirSync(join(path, '.claude'), { recursive: true });
+    writeFileSync(join(path, '.claude', 'settings.json'), JSON.stringify({ outputStyle: OUTPUT_STYLE }));
+    return { path, sessionId: startSession(null, path, { title: name, prompt: text, model, effort, scheduled: req.scheduled }) };
+  }
   if (req.workflow === 'rpi' && req.kind === 'repo' && req.existingBranch) throw new Error(RPI_NEEDS_WORKTREE);
   const rpi = rpiInvocation(req.kind === 'folder' ? COMMANDS : commandsOfRepo(req.repoId));
   const first = (branch: string) => (req.workflow === 'rpi' ? rpiPrompt(text, `${RPI_DIR}/${taskDirName(branch, name)}`, rpi) : text);
@@ -1005,6 +1017,8 @@ api('GET /api/folders/models', ({ url }) => {
   return MODELS;
 });
 api('POST /api/folder-tasks', ({ body: { prompt = '', model = '', effort = '', ...body } }) => startTask({ kind: 'folder', ...body, prompt, model, effort }));
+api('GET /api/standalone/models', () => MODELS);
+api('POST /api/standalone-tasks', ({ body: { prompt = '', model = '', effort = '', ...body } }) => startTask({ kind: 'standalone', ...body, prompt, model, effort }));
 
 // The server's scheduler over the mock's tasks; /mock/schedules/step runs a step as if the clock read `at`.
 let clockAt: number | null = null;
@@ -1219,6 +1233,7 @@ async function folderDiff(taskFolder: string, paths: string[] = []): Promise<Ful
   };
 }
 
+// A task with no repository has no worktrees, so its diff is as empty as the server's.
 const isTaskFolder = (worktree: string) => state.sessions.some((s) => s.repoId === null && s.worktree === worktree);
 
 api('GET /api/diff/file', async ({ url }) => {

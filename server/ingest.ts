@@ -19,6 +19,7 @@ import { tasksArchitecture } from './architecture.ts';
 import { folderDiff, prWorktree } from './folderTasks.ts';
 import { CONTEXT_DIR } from './config.ts';
 import { readContextPercent } from './usage.ts';
+import { standaloneFolder, standaloneTask } from './standalone.ts';
 
 const run = promisify(execFile);
 
@@ -40,6 +41,8 @@ async function locateWorktree(cwd: string) {
     .sort((a, b) => b.path.length - a.path.length)[0];
   const found = find();
   if (found) return found;
+  const standalone = standaloneFolder(cwd);
+  if (standalone) return { repoId: null, path: standalone };
   const root = await repoRoot(cwd).catch(() => null);
   if (!root) return undefined;
   if (!repos.all().some((r) => r.path === root) && !repos.addFound(root)) return undefined;
@@ -302,7 +305,7 @@ const diffInFlight = new Set<string>();
 export async function refreshDiffstat(id: string) {
   const s = sessions.get(id);
   const repo = s && repoView(s.repoId);
-  if (!s || (!repo && s.repoId !== null) || diffInFlight.has(s.worktree)) return;
+  if (!s || (!repo && s.repoId !== null) || standaloneTask(s) || diffInFlight.has(s.worktree)) return;
   diffInFlight.add(s.worktree);
   try {
     const { stat } = repo ? await fullDiff(s.worktree, repo.base, { statOnly: true }) : await folderDiff(s.worktree, { statOnly: true });

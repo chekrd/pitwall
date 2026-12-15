@@ -9,7 +9,7 @@ import type { Session } from '../types.ts';
 import { DAYS, describeWhen } from '../schedules.ts';
 import type { When } from '../types.ts';
 import { toast } from './Toasts.tsx';
-import { effortName, tilde, untilde } from '../util.ts';
+import { effortName, standaloneRoot, tilde, untilde } from '../util.ts';
 import { ModelPicker, modelOptionsOf, useModelChoices } from './ModelPicker.tsx';
 import { AttachButton, AttachedFiles, draftOf, editDraft, readyPaths, release, takesFiles, uploading, useDraft } from './Composer.tsx';
 import { RPI_DIR, TASK_MODEL, taskDirName } from '../../../server/rpi.ts';
@@ -23,6 +23,8 @@ interface Fields {
   repoId: number | null;
   // A folder of repos picked instead of one repository: Claude decides which of them to open worktrees in.
   folder: string | null;
+  // No repository at all: Claude works in a folder of its own under ~/pitwall, as in the desktop app.
+  standalone: boolean;
   name: string;
   branch: string;
   path: string;
@@ -52,14 +54,14 @@ const DIALOG = 'new-task';
 const STORED = 'pitwall:new-task';
 const CHOICES = 'pitwall:new-task-choices';
 const WHEN = { start: 'now', at: '', time: '09:00', days: [1, 2, 3, 4, 5] } as const satisfies Partial<Fields>;
-const EMPTY: Fields = { prompt: '', repoId: null, folder: null, name: '', branch: '', path: '', existing: true, model: null, effort: '', workflow: 'none', more: false, ...WHEN, days: [...WHEN.days] };
-const choicesOf = ({ repoId, folder, existing, effort, workflow, more }: Fields) => ({ repoId, folder, existing, effort, workflow, more });
+const EMPTY: Fields = { prompt: '', repoId: null, folder: null, standalone: false, name: '', branch: '', path: '', existing: true, model: null, effort: '', workflow: 'none', more: false, ...WHEN, days: [...WHEN.days] };
+const choicesOf = ({ repoId, folder, standalone, existing, effort, workflow, more }: Fields) => ({ repoId, folder, standalone, existing, effort, workflow, more });
 const WORKFLOW_MODEL = { none: 'opus', rpi: TASK_MODEL } as const;
 
 // When Claude Code picks the workflow's model by itself, that model has no option of its own but the first.
 function modelOf(f: Fields, choices: Parameters<typeof modelOptionsOf>[0]) {
   if (f.model !== null) return f.model;
-  const want = WORKFLOW_MODEL[f.existing && !f.folder ? 'none' : f.workflow];
+  const want = WORKFLOW_MODEL[f.standalone || (f.existing && !f.folder) ? 'none' : f.workflow];
   return modelOptionsOf(choices).some(([v]) => v === want) ? want : '';
 }
 
@@ -139,10 +141,15 @@ function readBranches(repoId: number) {
   });
 }
 
-type Target = { kind: 'repo'; key: string; name: string; path: string; repo: RepoView } | { kind: 'folder'; key: string; name: string; path: string; folder: FolderView };
+type Target =
+  | { kind: 'repo'; key: string; name: string; path: string; repo: RepoView }
+  | { kind: 'folder'; key: string; name: string; path: string; folder: FolderView }
+  | { kind: 'standalone'; key: string; name: string; path: string };
 
 const repoTarget = (repo: RepoView): Target => ({ kind: 'repo', key: `repo:${repo.id}`, name: repo.name, path: repo.path, repo });
 const folderTarget = (folder: FolderView): Target => ({ kind: 'folder', key: `folder:${folder.path}`, name: folder.name, path: folder.path, folder });
+const standaloneTarget = (home: string): Target => ({ kind: 'standalone', key: 'standalone', name: 'No repository', path: standaloneRoot(home) });
+const CAPTION = { repo: 'Repository', folder: 'Folder', standalone: 'Repository' } as const;
 
 const defaultBranch = (repo: RepoView) => (repo.base === 'HEAD' ? '' : repo.base.replace(/^origin\//, ''));
 
@@ -163,7 +170,7 @@ function clearAttached() {
 export function openNewTask(preset?: ({ repoId: number } | { folder: string }) & { name: string; prompt: string; branch?: string; path?: string; model?: string; effort?: string; workflow?: Fields['workflow'] }) {
   const dialog = document.getElementById(DIALOG) as HTMLDialogElement | null;
   if (!dialog) return;
-  if (preset) edit({ folder: null, existing: false, branch: '', path: '', ...preset, more: fields.more || !!preset.branch || !!preset.path });
+  if (preset) edit({ folder: null, standalone: false, existing: false, branch: '', path: '', ...preset, more: fields.more || !!preset.branch || !!preset.path });
   if (!dialog.open) {
     opened++;
     edit({ ...(!preset && { name: '' }), start: 'now', at: '' });
@@ -191,7 +198,8 @@ function RepoPicker({ repos, repo, pick }: { repos: Target[]; repo: Target; pick
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
   const q = query.trim().toLowerCase();
-  const shown = q ? repos.filter((r) => r.name.toLowerCase().includes(q) || tilde(r.path, home).toLowerCase().includes(q)) : repos;
+  // No repository's folder is no repository to find by path.
+  const shown = q ? repos.filter((r) => r.name.toLowerCase().includes(q) || (r.kind !== 'standalone' && tilde(r.path, home).toLowerCase().includes(q))) : repos;
   const at = Math.min(active, shown.length - 1);
   const activeId = shown[at] && `${id}-${at}`;
 
@@ -240,9 +248,9 @@ function RepoPicker({ repos, repo, pick }: { repos: Target[]; repo: Target; pick
 
   return (
     <>
-      <button type="button" data-autofocus className={styles.repo} data-ux={repo.kind === 'folder' ? 'folder' : 'repository'} popoverTarget={`${id}-list`} aria-haspopup="listbox" aria-label={`${repo.kind === 'folder' ? 'Folder' : 'Repository'}: ${repo.name}`} onKeyDown={onButtonKey}>
-        <span className={styles.caption}>{repo.kind === 'folder' ? 'Folder' : 'Repository'}</span>
-        <strong>{repo.name}</strong>
+      <button type="button" data-autofocus className={styles.repo} data-ux={repo.kind === 'repo' ? 'repository' : repo.kind} popoverTarget={`${id}-list`} aria-haspopup="listbox" aria-label={repo.kind === 'standalone' ? repo.name : `${CAPTION[repo.kind]}: ${repo.name}`} onKeyDown={onButtonKey}>
+        <span className={styles.caption}>{CAPTION[repo.kind]}</span>
+        <strong>{repo.kind === 'standalone' ? 'None' : repo.name}</strong>
         <Icon name="chevron-down" size={14} />
       </button>
       <div id={`${id}-list`} ref={list} popover="auto" className={styles.picker} onToggle={onToggle} data-repo-picker>
@@ -276,13 +284,15 @@ function RepoPicker({ repos, repo, pick }: { repos: Target[]; repo: Target; pick
               aria-selected={r.key === repo.key}
               data-active={i === at || undefined}
               data-folder={r.kind === 'folder' || undefined}
-              data-ux={r.kind === 'folder' ? 'folder option' : 'repository option'}
+              data-standalone={r.kind === 'standalone' || undefined}
+              data-ux={`${r.kind === 'repo' ? 'repository' : r.kind} option`}
               onPointerMove={() => setActive(i)}
               onClick={() => choose(r)}
             >
               <strong>{r.name}</strong>
               <code>{tilde(r.path, home)}</code>
               {r.kind === 'folder' && <span>{r.folder.repos.length} repositories · Claude picks which to change</span>}
+              {r.kind === 'standalone' && <span>As in the desktop app: artifacts and files, no git</span>}
             </button>
           ))}
           {shown.length === 0 && <p className={styles.none}>No repository matches “{query.trim()}”</p>}
@@ -408,20 +418,23 @@ function NewTaskForm({ repos, done }: { repos: RepoView[]; done?: () => void }) 
   const { onPaste, onDragOver, onDrop } = takesFiles(ATTACHED, () => promptField.current?.focus());
   const { home, folders } = useStore();
   const targets = [
+    standaloneTarget(home),
     ...folders.toSorted((a, b) => byName(a.name, b.name)).map(folderTarget),
     ...repos.toSorted((a, b) => byName(a.name, b.name)).map(repoTarget),
   ];
-  const pickedFolder = folders.find((x) => x.path === f.folder);
+  const standalone = f.standalone;
+  const pickedFolder = standalone ? undefined : folders.find((x) => x.path === f.folder);
   const repo = repos.find((r) => r.id === f.repoId) ?? repos[0];
-  const target = pickedFolder ? folderTarget(pickedFolder) : repoTarget(repo);
+  const target = standalone ? standaloneTarget(home) : pickedFolder ? folderTarget(pickedFolder) : repoTarget(repo);
+  const ownFolder = standalone || !!pickedFolder;
   useEffect(() => {
-    if (opening && !pickedFolder) readBranches(repo.id);
-  }, [repo.id, opening, pickedFolder]);
+    if (opening && !ownFolder) readBranches(repo.id);
+  }, [repo.id, opening, ownFolder]);
   useEffect(() => {
     if (fields.existing && !fields.branch.trim()) edit({ branch: defaultBranch(repo) });
   }, [repo.id, opening]);
-  const choices = useModelChoices(target.key, pickedFolder ? `/api/folders/models?path=${encodeURIComponent(pickedFolder.path)}` : `/api/repos/${repo.id}/models`);
-  const existing = f.existing && !pickedFolder;
+  const choices = useModelChoices(target.key, standalone ? '/api/standalone/models' : pickedFolder ? `/api/folders/models?path=${encodeURIComponent(pickedFolder.path)}` : `/api/repos/${repo.id}/models`);
+  const existing = f.existing && !ownFolder;
   const model = modelOf(f, choices);
 
   const branch = f.branch.trim();
@@ -430,7 +443,7 @@ function NewTaskForm({ repos, done }: { repos: RepoView[]; done?: () => void }) 
   const generated = scheduling && !existing && !f.name.trim() ? nameFromPrompt(f.prompt) : '';
   const name = f.name.trim() || generated;
   const when = whenOf(f);
-  const valid = !uploading(attached) && (existing ? !!branch : pickedFolder ? NAME.test(name) && !name.includes('/') : NAME.test(name))
+  const valid = !uploading(attached) && (existing ? !!branch : ownFolder ? NAME.test(name) && !name.includes('/') : NAME.test(name))
     && (!scheduling || (!!f.prompt.trim() && !!when && (existing || !name.includes('/'))));
   const main = repo.worktrees.find((w) => w.isMain);
   const list = read?.repoId === repo.id ? read.list : null;
@@ -443,27 +456,29 @@ function NewTaskForm({ repos, done }: { repos: RepoView[]; done?: () => void }) 
     const files = readyPaths(draftOf(ATTACHED));
     const model = modelOf(now, choices);
     const chose = {
-      mode: pickedFolder ? 'folder' : now.existing ? 'existing-branch' : 'worktree', model: !!model, effort: !!now.effort,
+      mode: standalone ? 'standalone' : pickedFolder ? 'folder' : now.existing ? 'existing-branch' : 'worktree', model: !!model, effort: !!now.effort,
       branch: !!now.branch.trim(), path: !!now.path.trim(), promptChars: now.prompt.trim().length, files: files.length, workflow: now.workflow,
     };
-    const workflow = now.workflow === 'rpi' && (pickedFolder || !now.existing) ? { workflow: 'rpi' as const } : {};
+    const workflow = now.workflow === 'rpi' && !standalone && (pickedFolder || !now.existing) ? { workflow: 'rpi' as const } : {};
     try {
       if (now.start !== 'now') {
-        const task = pickedFolder
+        const task = standalone
+          ? { kind: 'standalone' as const, prompt: now.prompt, files, model, effort: now.effort }
+          : pickedFolder
           ? { kind: 'folder' as const, folder: pickedFolder.path, prompt: now.prompt, files, model, effort: now.effort, ...workflow }
           : { kind: 'repo' as const, repoId: repo.id, existingBranch: now.existing, branch: now.branch.trim(), path: untilde(now.path.trim(), home), prompt: now.prompt, files, model, effort: now.effort, ...workflow };
-        const schedule = await api('POST', '/api/schedules', { name: now.existing && !pickedFolder ? '' : now.name.trim(), task, when: whenOf(now)! });
-        edit({ ...EMPTY, ...choicesOf(now), repoId: pickedFolder ? now.repoId : repo.id, branch: now.existing && !pickedFolder ? defaultBranch(repo) : '' });
+        const schedule = await api('POST', '/api/schedules', { name: now.existing && !ownFolder ? '' : now.name.trim(), task, when: whenOf(now)! });
+        edit({ ...EMPTY, ...choicesOf(now), repoId: ownFolder ? now.repoId : repo.id, branch: now.existing && !ownFolder ? defaultBranch(repo) : '' });
         clearAttached();
         track('new-task', { ...chose, schedule: now.start, ok: true });
         done?.();
         toast('info', `Scheduled ${schedule.name}: ${describeWhen(schedule.when)}. It is on the Wall.`);
         return null;
       }
-      if (pickedFolder) {
-        const result = await api('POST', '/api/folder-tasks', {
-          folder: pickedFolder.path, name: now.name.trim(), prompt: now.prompt, files, model, effort: now.effort, ...workflow,
-        });
+      if (ownFolder) {
+        const result = pickedFolder
+          ? await api('POST', '/api/folder-tasks', { folder: pickedFolder.path, name: now.name.trim(), prompt: now.prompt, files, model, effort: now.effort, ...workflow })
+          : await api('POST', '/api/standalone-tasks', { name: now.name.trim(), prompt: now.prompt, files, model, effort: now.effort });
         edit({ ...EMPTY, ...choicesOf(now) });
         clearAttached();
         track('new-task', { ...chose, ok: true });
@@ -507,7 +522,7 @@ function NewTaskForm({ repos, done }: { repos: RepoView[]; done?: () => void }) 
   const where = (b: Branch) => (!b.worktree ? '' : b.worktree === main?.path ? 'main checkout' : 'own worktree');
   const folder = repo.path.split('/').at(-1);
 
-  const rpi = f.workflow === 'rpi' && !existing;
+  const rpi = f.workflow === 'rpi' && !existing && !standalone;
   const rpiDir = `${RPI_DIR}/${taskDirName(pickedFolder ? name : branch || name, name)}`;
   const chosen = [rpi && 'RPI', when && describeWhen(when), model && modelOptionsOf(choices).find(([v]) => v === model)?.[1], f.effort && effortName(f.effort)].filter(Boolean).join(' · ');
 
@@ -575,9 +590,11 @@ function NewTaskForm({ repos, done }: { repos: RepoView[]; done?: () => void }) 
         <RepoPicker
           repos={targets}
           repo={target}
-          pick={(t) => edit(t.kind === 'folder' ? { folder: t.path, branch: '' } : { folder: null, repoId: t.repo.id, branch: f.existing ? defaultBranch(t.repo) : '' })}
+          pick={(t) => edit(t.kind === 'standalone' ? { standalone: true, branch: '' }
+            : t.kind === 'folder' ? { standalone: false, folder: t.path, branch: '' }
+            : { standalone: false, folder: null, repoId: t.repo.id, branch: f.existing ? defaultBranch(t.repo) : '' })}
         />
-        {!pickedFolder && (
+        {!ownFolder && (
           <fieldset className={styles.mode}>
             <legend>Where Claude runs</legend>
             <label><input type="radio" name="mode" checked={f.existing} onChange={() => edit({ existing: true, branch: defaultBranch(repo), workflow: 'none' })} />Current checkout</label>
@@ -587,7 +604,7 @@ function NewTaskForm({ repos, done }: { repos: RepoView[]; done?: () => void }) 
         {existing ? (
           <BranchPicker branches={list} value={f.branch} pick={(b) => edit({ branch: b })} where={where} />
         ) : (
-          <label className={styles.field} data-explain={pickedFolder ? 'Names the task folder, and the branch of every worktree Claude opens' : 'Names the worktree folder, and the branch unless you set one'}>
+          <label className={styles.field} data-explain={standalone ? 'Names the folder Claude works in' : pickedFolder ? 'Names the task folder, and the branch of every worktree Claude opens' : 'Names the worktree folder, and the branch unless you set one'}>
             <span className={styles.caption}>Name</span>
             <input value={f.name} onChange={(e) => edit({ name: e.currentTarget.value.replace(/\s+/g, '-') })} placeholder={scheduling ? generated || 'named by the prompt' : 'fix-login-redirect'} spellCheck={false} autoComplete="off" />
           </label>
@@ -611,7 +628,12 @@ function NewTaskForm({ repos, done }: { repos: RepoView[]; done?: () => void }) 
       </div>
       <div className={styles.foot}>
         <p className={styles.hint} data-hint>
-          {pickedFolder ? (
+          {standalone ? (
+            <>
+              Starts Claude in <code>{tilde(standaloneRoot(home), home)}/{name || '<name>'}</code>, a folder of its own with no repository, where it answers as the
+              desktop app does and makes documents and diagrams as artifacts. Clear task leaves the folder.
+            </>
+          ) : pickedFolder ? (
             <>
               Starts Claude in <code>{tilde(pickedFolder.path, home)}/worktrees/{name || '<name>'}</code>, where it reads{' '}
               {repos.filter((r) => pickedFolder.repos.includes(r.id)).map((r) => r.name).toSorted(byName).join(', ')} and opens a worktree on the
@@ -637,7 +659,12 @@ function NewTaskForm({ repos, done }: { repos: RepoView[]; done?: () => void }) 
       </div>
       {f.more && (
         <div className={styles.extra} data-more-options>
-          {!existing && !pickedFolder ? (
+          {standalone ? (
+            <div className={styles.options}>
+              {startControl}
+              {modelControl}
+            </div>
+          ) : !existing && !pickedFolder ? (
             <>
               <div className={styles.options}>
                 <label className={styles.input} data-explain="The new branch; defaults to the name">
@@ -673,7 +700,7 @@ function NewTaskForm({ repos, done }: { repos: RepoView[]; done?: () => void }) 
           {scheduling && (
             <p className={styles.hint} data-when-hint>
               {!when ? (f.start === 'once' ? 'Pick a time to come.' : 'Pick at least one day.')
-                : <>{existing ? 'Starts' : 'Creates the worktree and starts'} Claude {describeWhen(when)}{f.start === 'repeat' && !existing && <>, a new one each time, named <code>{name || '<name>'}-</code> and the date and time{branch && <>, on <code>{branch}-</code> and the same</>}</>}. A run missed while the Mac sleeps starts when it wakes.</>}
+                : <>{existing ? 'Starts' : standalone ? 'Creates the folder and starts' : 'Creates the worktree and starts'} Claude {describeWhen(when)}{f.start === 'repeat' && !existing && <>, a new one each time, named <code>{name || '<name>'}-</code> and the date and time{branch && <>, on <code>{branch}-</code> and the same</>}</>}. A run missed while the Mac sleeps starts when it wakes.</>}
             </p>
           )}
         </div>

@@ -10,7 +10,7 @@ interface Models {
   efforts: Record<string, string | null>;
 }
 
-export type ModelsUrl = `/api/repos/${number}/models` | `/api/folders/models?path=${string}`;
+export type ModelsUrl = `/api/repos/${number}/models` | `/api/folders/models?path=${string}` | '/api/standalone/models';
 
 // Read once per target and kept, as both New task and Bug report pick for their own target at the same time.
 let models: ReadonlyMap<string, Models> = new Map();

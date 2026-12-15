@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { KEYS } from '../../../web/src/keys.ts';
 import { sleep, until } from '../cdp.ts';
 import { logged, matches, openFromWall, openNewTask, pastePng, pickRepo, pillAt, reachable, reloadState, settled, sheetOpen, sidewaysScroll, tiles, toastsOf, type Check, type Probe } from '../helpers.ts';
@@ -196,6 +197,60 @@ export const newTask: Check[] = [
         document.querySelector<HTMLTextAreaElement>('dialog#new-task textarea')!.value,
         document.querySelector<HTMLInputElement>('dialog#new-task input[placeholder="fix-login-redirect"]')!.value,
       ]), ['code', 'Keep this folder prompt', 'pull-fails']);
+    },
+  },
+  {
+    name: 'P4.10.standalone No repository, first in New task\'s picker, takes a prompt, a name and files but no workflow, and starts Claude at once in ~/pitwall/<name>; the task\'s page has no Diff, its facts show the folder, its tile reads No repository, and Clear task says the folder stays and leaves it',
+    async run({ page, mock, shot }) {
+      const home = await mock.home();
+      await page.goto(`${mock.url}/`);
+      await page.until('the tiles', tiles);
+      await openNewTask(page);
+      await page.type('Plan a weekend in Lisbon from this map');
+      await page.eval(pastePng, 'dialog#new-task textarea');
+      await page.until('the chip', () => !!document.querySelector('dialog#new-task [data-state="ready"]'));
+      assert.equal(await page.eval(() => document.querySelector('#new-task [data-repo-picker] [role="option"]')?.hasAttribute('data-standalone')), true, 'No repository comes first');
+      await pickRepo(page, 'no repo');
+      await page.click('dialog#new-task input[placeholder="fix-login-redirect"]');
+      await page.type('lisbon trip');
+      if (!(await page.eval(() => !!document.querySelector('dialog#new-task [data-more-options]')))) await page.click('dialog#new-task [data-more]');
+      const form = await page.eval(() => ({
+        target: document.querySelector('dialog#new-task button[aria-haspopup="listbox"]')?.getAttribute('aria-label'),
+        mode: !!document.querySelector('dialog#new-task input[name="mode"]'),
+        workflow: !!document.querySelector('dialog#new-task [data-workflow]'),
+        model: !!document.querySelector('dialog#new-task [data-more-options] select, dialog#new-task [data-more-options] [aria-haspopup]'),
+        hint: document.querySelector('dialog#new-task [data-hint]')?.textContent,
+      }));
+      assert.deepEqual({ ...form, hint: undefined }, { target: 'No repository', mode: false, workflow: false, model: true, hint: undefined });
+      assert.match(form.hint!, /^Starts Claude in ~\/pitwall\/lisbon-trip, a folder of its own with no repository/);
+      await shot('new-task-standalone');
+      await page.click('dialog#new-task button[type="submit"]');
+      const [created] = await logged(mock, 'the new task', (e) => e.method === 'POST' && e.path === '/api/standalone-tasks');
+      assert.equal(created.status, 200);
+      assert.deepEqual([created.body.name, created.body.prompt, (created.body.files as string[]).map((f) => f.split('/').at(-1))], ['lisbon-trip', 'Plan a weekend in Lisbon from this map', ['shot.png']]);
+      await page.until('its page', () => document.querySelector('#task-sheet h2')?.textContent === 'lisbon-trip');
+      const sheet = await page.until('its tabs and facts', () => {
+        const folder = document.querySelector('#task-sheet [data-standalone-folder]')?.textContent;
+        return folder && { tabs: [...document.querySelectorAll('#task-sheet [role="tab"]')].map((t) => t.textContent.replace(/\s*\d$/, '')), folder };
+      });
+      assert.deepEqual(sheet, { tabs: ['Overview', 'Conversation'], folder: '~/pitwall/lisbon-trip' });
+      const id: string = (await mock.get('/api/state')).sessions.find((x: { worktree: string }) => x.worktree === `${home}/pitwall/lisbon-trip`).id;
+      await page.click('#task-sheet button[aria-label^="Back to"]');
+      const where = await page.until('its tile', (task: string) => document.querySelector(`[data-tile][data-session="${task}"] [class*="where"]`)?.textContent, id);
+      assert.equal(where, 'No repository · lisbon-trip');
+      await page.click(`[data-tile][data-session="${id}"] button[aria-label="Session actions"]`);
+      await page.until('its menu', () => !!document.querySelector(':popover-open button'));
+      await page.click(':popover-open button', 'Clear task');
+      const asked = await page.until('the clear dialog', () => {
+        const d = document.querySelector<HTMLDialogElement>('dialog#delete-worktree');
+        if (!d?.open || d.innerText.includes('Checking')) return null;
+        return { title: d.querySelector('h2')?.textContent, stays: d.querySelector('[data-standalone]')?.textContent, approve: !!d.querySelector('[data-approve]') };
+      });
+      assert.deepEqual(asked, { title: 'Clear the task?', stays: 'The task has no repository. Its folder stays as it is, with every file Claude made in it.', approve: false });
+      await shot('standalone-clear');
+      await page.click('dialog#delete-worktree button', 'Clear task');
+      await page.until('the tile to go', (task: string) => !document.querySelector(`[data-tile][data-session="${task}"]`), id);
+      assert.ok(existsSync(`${home}/pitwall/lisbon-trip/.claude/settings.json`), 'the folder stays');
     },
   },
   {

@@ -1,28 +1,29 @@
 import { decisionKey } from '../../server/decision.ts';
-export { tildeIn } from '../../server/home.ts';
+import { isStandalone } from '../../server/home.ts';
+export { isStandalone, standaloneRoot, tildeIn } from '../../server/home.ts';
 import type { QuestionOption, RepoView, Session } from './types.ts';
 
-// `place` names the repository, or for a task across a folder of repos, the folder.
 // Where a task works, as its tile and its page name it: the repositories, and the branch, or the branches of a folder task's
 // worktrees. A worktree that is gone is named by its task folder, as git-wt lays it out in <task>/<repo folder>, not by
-// the repository folder at the end of its path.
-export function locate(repos: RepoView[], session: Session) {
+// the repository folder at the end of its path. A task with no repository is named by its folder.
+export function locate(repos: RepoView[], session: Session, home: string) {
   const repo = repos.find((r) => r.id === session.repoId);
   const worktree = repo?.worktrees.find((w) => w.path === session.worktree);
   const parts = session.worktree.split('/');
   const folder = (repo && parts.length > 2 && parts.at(-1) === repo.path.split('/').at(-1) ? parts.at(-2) : parts.at(-1)) || session.worktree;
-  const task = folderTaskOf(repos, session);
+  if (isStandalone(session, home)) return { repo, worktree, task: null, standalone: true, place: 'No repository', branch: folder };
+  const task = folderTaskOf(repos, session, home);
   if (task) {
     const branches = [...new Set(task.worktrees.map((t) => t.worktree.branch).filter((b): b is string => !!b))];
     const names = [...new Set(task.worktrees.map((t) => t.repo.name))];
-    return { repo, worktree, task, place: names.join(', ') || task.folder, branch: branches.join(', ') || folder };
+    return { repo, worktree, task, standalone: false, place: names.join(', ') || task.folder, branch: branches.join(', ') || folder };
   }
-  return { repo, worktree, task, place: repo?.name, branch: worktree?.branch ?? folder };
+  return { repo, worktree, task, standalone: false, place: repo?.name, branch: worktree?.branch ?? folder };
 }
 
 // A task across a folder of repos runs in <folder>/worktrees/<task>, with a worktree <task>/<repo> in each repo it changes.
-export function folderTaskOf(repos: RepoView[], session: Session) {
-  if (session.repoId !== null) return null;
+export function folderTaskOf(repos: RepoView[], session: Session, home: string) {
+  if (session.repoId !== null || isStandalone(session, home)) return null;
   const parent = session.worktree.slice(0, session.worktree.lastIndexOf('/worktrees/'));
   return {
     folder: parent.split('/').at(-1) ?? parent,

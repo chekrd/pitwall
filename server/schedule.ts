@@ -3,7 +3,8 @@ import { RPI_NEEDS_WORKTREE } from './rpi.ts';
 // What New task posts, kept to start the same task later.
 export type TaskRequest =
   | { kind: 'repo'; repoId: number; existingBranch: boolean; branch: string; path: string; prompt: string; files?: string[] | undefined; model: string; effort: string; workflow?: Workflow | undefined }
-  | { kind: 'folder'; folder: string; prompt: string; files?: string[] | undefined; model: string; effort: string; workflow?: Workflow | undefined };
+  | { kind: 'folder'; folder: string; prompt: string; files?: string[] | undefined; model: string; effort: string; workflow?: Workflow | undefined }
+  | { kind: 'standalone'; prompt: string; files?: string[] | undefined; model: string; effort: string; workflow?: undefined };
 
 // A workflow the task's first prompt starts: rpi, the skill of HumanLayer's plugin.
 export type Workflow = 'rpi';
@@ -100,7 +101,7 @@ export function runOf(s: Pick<Schedule, 'name' | 'when' | 'task'>, at: number, t
 
 export function parseSchedule(body: { name?: string; task?: unknown; when?: unknown }, now: number): Pick<Schedule, 'name' | 'task' | 'when'> {
   const task = body.task as TaskRequest;
-  if (task?.kind !== 'repo' && task?.kind !== 'folder') throw new Error('unknown task');
+  if (task?.kind !== 'repo' && task?.kind !== 'folder' && task?.kind !== 'standalone') throw new Error('unknown task');
   if (!(task.prompt ?? '').trim()) throw new Error('a scheduled task needs a prompt');
   if (task.kind === 'repo' && task.existingBranch && task.workflow === 'rpi') throw new Error(RPI_NEEDS_WORKTREE);
   const name = (body.name ?? '').trim() || (task.kind === 'repo' && task.existingBranch ? task.branch.trim().replaceAll('/', '-') : nameFromPrompt(task.prompt));
