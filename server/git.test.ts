@@ -94,6 +94,37 @@ test('the diff compares against origin\'s base, not a local base branch with com
   assert.equal((await fullDiff(main, 'origin/master')).base, 'origin/master');
 });
 
+// The pull request was squash-merged: origin/master has the branch's change in a commit of its own, so the branch's
+// commits are not ancestors of it and the merge-base is from before the change.
+test('a change origin\'s base already has, as after a squash merge, is not in the diff', async () => {
+  const { main } = repo();
+  git(main, 'switch', '-qc', 'feature');
+  write(main, 'a.txt', 'one\nTWO\nthree\n');
+  write(main, 'old.txt', 'moved\n');
+  git(main, 'add', '-A');
+  git(main, 'commit', '-qm', 'feature');
+  git(main, 'switch', '-q', 'master');
+  write(main, 'a.txt', 'one\nTWO\nthree\n');
+  write(main, 'old.txt', 'moved\n');
+  write(main, 'later.txt', 'merged after\n');
+  git(main, 'add', '-A');
+  git(main, 'commit', '-qm', 'squashed feature and more');
+  git(main, 'update-ref', 'refs/remotes/origin/master', 'HEAD');
+  git(main, 'switch', '-q', 'feature');
+
+  assert.deepEqual((await fullDiff(main, 'master')).stat, { files: 0, insertions: 0, deletions: 0 });
+  assert.equal((await fullDiff(main, 'master')).patch, '');
+  assert.equal((await fullDiff(main, 'master', { paths: ['a.txt'] })).patch, '');
+
+  git(main, 'mv', 'old.txt', 'new.txt');
+  write(main, 'b.txt', 'after the merge\n');
+  const diff = await fullDiff(main, 'master');
+  assert.deepEqual(diff.stat, { files: 2, insertions: 2, deletions: 0 });
+  assert.match(diff.patch, /b\/new\.txt\n[^]*\+moved/);
+  assert.match(diff.patch, /\+after the merge/);
+  assert.doesNotMatch(diff.patch, /a\.txt/);
+});
+
 // The edit keeps the size and the mtime of a.txt, and the index looks written in that same second, so only a
 // re-read of the file shows the change.
 test('a same-size edit made in the second the index was written is in the diff', async () => {

@@ -173,6 +173,27 @@ async function remoteBase(worktree: string, base: string) {
   return (await ok(git(worktree, ['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${base}`]))) ? `origin/${base}` : base;
 }
 
+// A pull request merged by squash puts the branch's changes on the base in a commit of its own, so the merge-base
+// stays from before them: a file as the base's tip has it is no change of the branch's, whatever the merge-base says.
+// The paths to diff, `paths` itself when none is dropped, and null when every one is.
+async function ownChanges(worktree: string, env: Record<string, string>, base: string, mergeBase: string, paths: string[]) {
+  const changed = async (against: string, renames: string) => {
+    const fields = (await git(worktree, ['diff', '--cached', '--name-status', '-z', renames, against, '--', ...paths], env)).split('\0');
+    const entries: string[][] = [];
+    for (let i = 0; i < fields.length - 1;) {
+      const count = /^[RC]/.test(fields[i]) ? 2 : 1;
+      entries.push(fields.slice(i + 1, i + 1 + count));
+      i += 1 + count;
+    }
+    return entries;
+  };
+  const [sinceMergeBase, againstTip] = await Promise.all([changed(mergeBase, '--find-renames'), changed(base, '--no-renames')]);
+  const differs = new Set(againstTip.flat());
+  const own = sinceMergeBase.filter((entry) => entry.some((p) => differs.has(p)));
+  if (!own.length) return sinceMergeBase.length ? null : paths;
+  return own.length === sinceMergeBase.length ? paths : own.flat();
+}
+
 // Everything on disk (committed, staged, unstaged, untracked minus ignored) against
 // the merge-base with origin's base, staged into a throwaway index so the real one is never touched.
 // With `paths`, every unchanged line is context, so those files read in full. `prefix` puts every path under that folder.
@@ -191,9 +212,11 @@ export async function fullDiff(worktree: string, localBase: string, opts: { stat
     const adding = opts.paths && (await git(worktree, ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...opts.paths], env)).split('\0').filter(Boolean);
     if (!adding) await git(worktree, ['add', '-A'], env);
     else if (adding.length) await git(worktree, ['add', '-A', '--', ...adding], env);
+    const paths = await ownChanges(worktree, env, base, mergeBase, opts.paths ?? []);
+    if (!paths) return { base, mergeBase, patch: '', stat: { files: 0, insertions: 0, deletions: 0 } };
     const prefixes = opts.prefix ? [`--src-prefix=a/${opts.prefix}/`, `--dst-prefix=b/${opts.prefix}/`] : [];
     const diff = (format: string[]) => git(worktree, [
-      'diff', '--cached', '--find-renames', '--no-color', '--no-ext-diff', ...prefixes, ...format, mergeBase, '--', ...(opts.paths ?? []),
+      'diff', '--cached', '--find-renames', '--no-color', '--no-ext-diff', ...prefixes, ...format, mergeBase, '--', ...paths,
     ], env);
     const [numstat, patch] = await Promise.all([
       diff(['--numstat']),
