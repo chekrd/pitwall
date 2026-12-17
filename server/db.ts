@@ -112,10 +112,12 @@ export interface DocComment {
   archivedAt?: number | null;
 }
 
-// The task's comments on its documents, and the phases outdated by a change to a document before them.
+// The task's comments on its documents, the phases outdated by a change to a document before them, and the task
+// folders the board sent Implement for.
 export interface Review {
   comments: DocComment[];
   outdated: Outdated;
+  implemented?: string[];
 }
 
 // A message written for the task's Claude to send later. `armedAt` is when Send when it's my turn was switched on.

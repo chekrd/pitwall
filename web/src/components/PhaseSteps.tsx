@@ -28,6 +28,7 @@ export function sendStep(session: Session, name: string, step: NextStep) {
   const body: Body = { key: null, text };
   if (step.fresh) body.fresh = true;
   if (step.rework) body.rework = step.rework;
+  if (step.implements) body.implements = true;
   void hold(session, { action: 'answer', body, label: step.fresh ? `/clear, then ${step.command}` : step.command, command: true }, name, { box: false });
 }
 

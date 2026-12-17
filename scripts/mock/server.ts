@@ -40,7 +40,7 @@ import { REGENERATED_MODEL } from './architectureModels.ts';
 import { documentFile, taskFolders, workflows } from '../../server/documents.ts';
 import { contentType, outdatedBy, RPI_DIR, RPI_NEEDS_WORKTREE, rpiPrompt, taskDirName, withoutHandoff } from '../../server/rpi.ts';
 import { cycleFolder, cycleMessage } from '../../server/cycles.ts';
-import { addComment, archiveComment, editComment, keepPhase, markOutdated, markSent, pruneReview } from '../../server/review.ts';
+import { addComment, archiveComment, editComment, keepPhase, markImplemented, markOutdated, markSent, pruneReview } from '../../server/review.ts';
 import { htmlText } from '../../server/htmlText.ts';
 import { knowsCommand, rpiInvocation } from '../../server/slash.ts';
 import { nextUsage } from '../../server/usage.ts';
@@ -242,7 +242,7 @@ async function refreshDocuments() {
   const models = architecture;
   await seeded;
   const [changed, modelsChanged] = await Promise.all([
-    store.refresh(state.sessions.map((s) => ({ id: s.id, base: s.worktree, roots: documentRoots(s), working: s.status === 'working' }))),
+    store.refresh(state.sessions.map((s) => ({ id: s.id, base: s.worktree, roots: documentRoots(s), working: s.status === 'working', implemented: s.review.implemented }))),
     models.refresh(state.sessions.map((s) => ({ id: s.id, models: modelRoots(s, listed()) }))),
   ]);
   if (store === docs) {
@@ -568,6 +568,8 @@ async function answerWithDrafts(s: Session, body: ActionInput<'answer'>) {
   if (body.drafts?.length) update(now.id, { parked: removeParked(now.parked, body.drafts) });
   if (body.comments?.length) update(now.id, { review: markSent(now.review, body.comments) });
   if (body.rework === 'implement') update(now.id, { review: keepPhase(now.review, 'implement') });
+  const folder = body.implements ? docs.of(now.id)?.folder : undefined;
+  if (folder) update(now.id, { review: markImplemented(find(now.id)!.review, folder) });
 }
 
 function legacyAnswer(s: Session, reply: Reply, commands = true) {

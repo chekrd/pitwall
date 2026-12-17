@@ -252,9 +252,11 @@ export function stampOf(folders: TaskFolder[]) {
   return hash(folders.flatMap((f) => [...f.documents, ...f.files].map((d) => `${d.path}:${d.modifiedAt}:${d.size}`)).join('\n'));
 }
 
-// The phases of one task folder, from its documents alone: the furthest phase with a document is current, the ones
-// before it done, or skipped when they have none; the outline's checklist tells how far implementation got.
-export function stepsOf(docs: DocumentEntry[]): Pick<Workflow, 'flow' | 'steps' | 'current' | 'outline' | 'request'> {
+// The phases of one task folder, from its documents: the furthest phase with a document is current, the ones before it
+// done, or skipped when they have none; the outline's checklist tells how far implementation got. Without an outline
+// rpi implements in one run and writes nothing to the folder, so `implemented`, the board having sent Implement for
+// it, is all that tells that implementation started.
+export function stepsOf(docs: DocumentEntry[], implemented = false): Pick<Workflow, 'flow' | 'steps' | 'current' | 'outline' | 'request'> {
   const typed = docs.filter((d) => d.type);
   const has = (p: Phase) => typed.some((d) => PHASE_OF[d.type!] === p);
   const declared = newest(typed.filter((d) => d.flow))?.flow ?? null;
@@ -263,7 +265,7 @@ export function stepsOf(docs: DocumentEntry[]): Pick<Workflow, 'flow' | 'steps' 
   const phases = ORDER.filter((p) => base.includes(p) || (p !== 'implement' && p !== 'design' && has(p)));
   const outlineDoc = newest(typed.filter((d) => d.type === 'outline'));
   const outline = outlineDoc?.progress ?? null;
-  const reached = (p: Phase) => (p === 'implement' ? !!outline?.started : has(p));
+  const reached = (p: Phase) => (p === 'implement' ? (outline ? outline.started : implemented) : has(p));
   const finished = !!outline && outline.total > 0 && outline.done === outline.total;
   const furthest = phases.findLastIndex(reached);
   const steps = phases.map((phase, i): WorkflowStep => {
@@ -277,15 +279,16 @@ export function stepsOf(docs: DocumentEntry[]): Pick<Workflow, 'flow' | 'steps' 
   return { flow, steps, current: steps.find((s) => s.state === 'current')?.phase ?? null, outline, request };
 }
 
-// The task's workflow is the folder last written to; a task with no documents has none.
-export function summarize(folders: TaskFolder[]): Workflow | null {
+// The task's workflow is the folder last written to; a task with no documents has none. `implemented` are the folders
+// the board sent Implement for.
+export function summarize(folders: TaskFolder[], implemented: readonly string[] = []): Workflow | null {
   const withDocs = folders.filter((f) => f.documents.length);
   if (!withDocs.length) return null;
   const latest = (f: TaskFolder) => Math.max(...f.documents.map((d) => d.modifiedAt), ...f.files.map((d) => d.modifiedAt));
   const folder = withDocs.toSorted((a, b) => latest(b) - latest(a))[0];
   return {
     folder: folder.path,
-    ...stepsOf(folder.documents),
+    ...stepsOf(folder.documents, implemented.includes(folder.path)),
     documents: withDocs.reduce((n, f) => n + f.documents.length, 0),
     folders: withDocs.length,
     stamp: stampOf(folders),
@@ -372,7 +375,7 @@ export function stepMessage(step: NextStep) {
 
 // The steps rpi's workflow allows from the phase under way, each as the command rpi's own handoff gives for it. The
 // research questions and the research carry the flow on; a design step's handoff names it only from a PRD to its TDD.
-export function nextSteps(w: Pick<Workflow, 'folder' | 'flow' | 'current' | 'steps'>, invocation: string): NextStep[] {
+export function nextSteps(w: Pick<Workflow, 'folder' | 'flow' | 'current' | 'steps' | 'outline'>, invocation: string): NextStep[] {
   const step = (label: string, does: string, flow: Flow | null, usual = false): NextStep => ({
     label, usual, implements: does === 'implement', researches: does === 'research', fresh: true, command: `${invocation} ${does} ${w.folder}${flow ? `; flow: ${FLOW_WORDS[flow]}` : ''}`,
   });
@@ -397,7 +400,7 @@ export function nextSteps(w: Pick<Workflow, 'folder' | 'flow' | 'current' | 'ste
     case 'outline':
       return [step('Implement', 'implement', null, true)];
     case 'implement':
-      return [{ ...step('Implement the next phase', 'implement', null, true), fresh: false }];
+      return w.outline ? [{ ...step('Implement the next phase', 'implement', null, true), fresh: false }] : [];
     default:
       return [];
   }
@@ -422,13 +425,14 @@ type Steps = Pick<Workflow, 'folder' | 'steps' | 'outline' | 'versions' | 'reque
 const stepOfDocument = (w: Pick<Workflow, 'steps'>, path: string) => w.steps.findIndex((s) => s.phase !== 'implement' && s.document === path);
 
 // The phases after the one of `path` that have got under way: each with a document, done or current, and Implement
-// once the outline's implementation has started. After the request, that is the questions phase on.
+// once the outline's implementation has started, or, with no outline, once the board sent it. After the request, that
+// is the questions phase on.
 export function laterUnderWay(w: Pick<Workflow, 'steps' | 'outline' | 'request'>, path: string): Phase[] {
   const own = stepOfDocument(w, path);
   const from = own >= 0 ? own + 1 : path === w.request ? w.steps.findIndex((s) => s.phase === 'questions') : -1;
   if (from < 0) return [];
   return w.steps.slice(from)
-    .filter((s) => (s.phase === 'implement' ? !!w.outline?.started : !!s.document && (s.state === 'done' || s.state === 'current')))
+    .filter((s) => (s.phase === 'implement' && w.outline ? w.outline.started : (s.phase === 'implement' || !!s.document) && (s.state === 'done' || s.state === 'current')))
     .map((s) => s.phase);
 }
 
@@ -473,7 +477,7 @@ export function reworkStep(w: Steps, outdated: Outdated, phase: Phase, invocatio
   const reworked = Object.entries(mark.earlier).filter(([doc, v]) => (w.versions?.[doc]?.latest ?? 0) > v).map(([doc]) => `\`${doc}\``);
   const changed = (what: string) => `\`${mark.because}\` changed after ${what} was written${reworked.length ? `, and ${listed(reworked)} ${reworked.length === 1 ? 'was' : 'were'} reworked since to match it` : ''}.`;
   const command = phase === 'implement'
-    ? `${invocation} fix the implementation ${w.folder}\n${changed('the code')} Bring the code and its tests in line with ${step.document ? `the outline, \`${step.document}\`` : 'the outline'}, and keep what still holds.`
+    ? `${invocation} fix the implementation ${w.folder}\n${changed('the code')} Bring the code and its tests in line with ${step.document ? `the outline, \`${step.document}\`` : 'the documents'}, and keep what still holds.`
     : `${invocation} update ${step.document}\n${changed('this document')} Bring this document in line with the latest version of each and keep what still holds.`;
   return { label: `Rework ${PHASE_LABELS[phase]}`, command, usual: true, implements: false, researches: phase === 'research', fresh: true, rework: phase };
 }

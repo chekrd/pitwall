@@ -287,7 +287,7 @@ async function syncLive() {
     void refreshDiffstat(s.id);
     changed = true;
   }
-  const tasks = sessions.all().map((s) => ({ id: s.id, base: s.worktree, roots: documentRoots(s), working: s.status === 'working' }));
+  const tasks = sessions.all().map((s) => ({ id: s.id, base: s.worktree, roots: documentRoots(s), working: s.status === 'working', implemented: s.review.implemented }));
   if (await tasksWorkflows.refresh(tasks)) changed = true;
   for (const s of sessions.all()) {
     const review = pruneReview(s.review, tasksWorkflows.of(s.id));

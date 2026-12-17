@@ -296,7 +296,7 @@ export const comments: Check[] = [
       const [held] = await until('the held toast', () => page.eval(toastsOf, 'undo'));
       assert.equal(held.text.split('\n')[0], `Sending: /rpi:rpi implement ${DIR}`);
       const [post] = await logged(mock, 'the step sent', (e) => e.action === 'answer' && e.sessionId === 's-export', POSTED_MS);
-      assert.deepEqual(post.body, { key: null, text: byOpus(`/rpi:rpi implement ${DIR}`) });
+      assert.deepEqual(post.body, { key: null, text: byOpus(`/rpi:rpi implement ${DIR}`), implements: true });
       assert.deepEqual(await typedInto(mock, 's-export'), [byOpus(`/rpi:rpi implement ${DIR}`)], 'no /clear');
       assert.equal((await stateOf(mock, 's-export')).conversation, before, 'the same conversation');
 

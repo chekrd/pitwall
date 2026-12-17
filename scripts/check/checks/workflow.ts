@@ -263,6 +263,36 @@ export const workflow: Check[] = [
     },
   },
   {
+    name: 'RPI.4d Implement straight from the design discussion, with no outline, moves the strip to Implement under way, the Outline skipped, and offers no next step but New RPI cycle, as rpi implements in one run and writes nothing to the folder; it holds after a reload',
+    scenario: 'workflow',
+    async run({ page, mock }) {
+      const dir = '.pitwall/artifacts/direct';
+      const doc = (name: string, type: string, title: string) => mock.post('/mock/document', {
+        id: 's-export', path: `${dir}/${name}`, text: `---\ntype: ${type}\nflow: design-discussion\n---\n\n# ${title}\n\nText.\n`,
+      });
+      await doc('01-research-questions-direct.md', 'research-questions', 'Questions');
+      await doc('02-research-direct.md', 'research', 'Research');
+      await doc('03-design-discussion-direct.md', 'design-discussion', 'Design');
+      await page.goto(`${mock.url}/s/s-export/overview`);
+      const atDesign = ['Questions:done', 'Research:done', 'Design discussion:current', 'Outline:next', 'Implement:next'];
+      await page.until('at the design discussion', (want: string) => JSON.stringify([...document.querySelectorAll<HTMLElement>('#task-sheet [data-phase-strip] li')].map((li) => `${li.textContent}:${li.dataset.state}`)) === want, JSON.stringify(atDesign));
+      const nextSteps = () => [...document.querySelectorAll<HTMLElement>('#task-sheet [data-next-steps] [data-step]')].map((b) => b.dataset.step);
+      assert.deepEqual(await page.eval(nextSteps), ['Outline', 'Implement']);
+      await page.until('enabled', () => !!document.querySelector('#task-sheet [data-next-steps] button:not(:disabled)'));
+      await page.click('#task-sheet [data-next-steps] button', 'Implement');
+      const [post] = await logged(mock, 'Implement sent', (e) => e.action === 'answer' && e.sessionId === 's-export' && e.body.fresh === true, POSTED_MS);
+      assert.equal(post.body.implements, true);
+      const implementing = ['Questions:done', 'Research:done', 'Design discussion:done', 'Outline:skipped', 'Implement:current'];
+      await page.until('Implement under way', (want: string) => JSON.stringify([...document.querySelectorAll<HTMLElement>('#task-sheet [data-phase-strip] li')].map((li) => `${li.textContent}:${li.dataset.state}`)) === want, JSON.stringify(implementing));
+      assert.deepEqual(await page.eval(nextSteps), [], 'no next step');
+      assert.ok(await page.eval(() => !!document.querySelector('#task-sheet [data-new-cycle]')), 'New RPI cycle stays');
+      await page.goto(`${mock.url}/`);
+      await page.until('the chip', () => document.querySelector('[data-tile][data-session="s-export"] [data-workflow-chip]')?.textContent === 'RPI · Implement');
+      await page.goto(`${mock.url}/s/s-export/overview`);
+      await page.until('still under way after a reload', (want: string) => JSON.stringify([...document.querySelectorAll<HTMLElement>('#task-sheet [data-phase-strip] li')].map((li) => `${li.textContent}:${li.dataset.state}`)) === want, JSON.stringify(implementing));
+    },
+  },
+  {
     name: 'RPI.5 narrow: Documents lists its entries in a row over the document, with the strip above, and nothing scrolls sideways',
     scenario: 'workflow',
     narrow: true,

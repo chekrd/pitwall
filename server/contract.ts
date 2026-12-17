@@ -49,7 +49,7 @@ const optionalPaused = z.strictObject({ paused: z.boolean().optional() });
 export const actionBodies = {
   answer: z.strictObject({
     key, choice: z.string().optional(), text: z.string().optional(), files: z.array(z.string()).optional(), drafts: ids,
-    fresh: z.boolean().optional(), comments: ids, rework: phase.optional(), cycle: z.boolean().optional(),
+    fresh: z.boolean().optional(), comments: ids, rework: phase.optional(), cycle: z.boolean().optional(), implements: z.boolean().optional(),
   }),
   dismiss: z.strictObject({ key }),
   rename: z.strictObject({ title: z.string() }),

@@ -89,6 +89,19 @@ test('a step left out is skipped; with no flow named it is told by the design do
   assert.deepEqual(states([R, doc('04-structure-outline-x.md', OUTLINE)]), ['questions:skipped', 'research:done', 'design:skipped', 'outline:done', 'implement:current']);
 });
 
+test('Implement sent with no outline, as rpi then writes nothing, is under way with nothing after it; an outline\'s checklist still rules over it', () => {
+  const w = { folder: '.pitwall/artifacts/x', ...stepsOf([Q, R, D], true) };
+  assert.deepEqual(w.steps.map((s) => `${s.phase}:${s.state}`), ['questions:done', 'research:done', 'design-discussion:done', 'outline:skipped', 'implement:current']);
+  assert.equal(phaseLabel(w), 'Implement');
+  assert.deepEqual(nextSteps(w, '/rpi'), []);
+  assert.deepEqual(laterUnderWay(w, D.path), ['implement']);
+  const started = doc('05-structure-outline-x.md', OUTLINE.replaceAll('[x]', '[ ]').replaceAll('✅', ''));
+  assert.deepEqual(stepsOf([Q, R, D, started], true).steps.map((s) => `${s.phase}:${s.state}`).slice(-2), ['outline:current', 'implement:next']);
+  const folder = { path: '.pitwall/artifacts/x', name: 'x', documents: [Q, R, D], files: [] };
+  assert.equal(summarize([folder], ['.pitwall/artifacts/x'])!.current, 'implement');
+  assert.equal(summarize([folder], ['.pitwall/artifacts/y'])!.current, 'design-discussion', 'another folder\'s');
+});
+
 test('all phases of the outline done: the workflow is done and nothing is current', () => {
   const done = doc('05-structure-outline-x.md', OUTLINE.replaceAll('[ ]', '[x]'));
   const w = stepsOf([Q, R, D, done]);

@@ -26,7 +26,7 @@ import { inSync, retired, sync } from './ingest.ts';
 import { pauser, RESUME_PROMPT } from './pause.ts';
 import { archivePatch } from './restart.ts';
 import { addParked, editParked, removeParked, turnEnds } from './parked.ts';
-import { addComment, archiveComment, editComment, keepPhase, markOutdated, markSent, type NewComment } from './review.ts';
+import { addComment, archiveComment, editComment, keepPhase, markImplemented, markOutdated, markSent, type NewComment } from './review.ts';
 import type { Scheduled } from './schedule.ts';
 import { checkUploads } from './uploads.ts';
 import { tasksWorkflows } from './documents.ts';
@@ -238,17 +238,20 @@ const answers = answering({ store: sessions, send: terminal.send, keys: terminal
 export const { answerMenu, answerRound, declineMenu, dismiss } = answers;
 
 // A send from the board may carry drafts, which leave the task once it went out, document comments, which are sent
-// then, or the rework of an outdated phase, whose mark Implement loses then as it has no document to change. A new
+// then, or the rework of an outdated phase, whose mark Implement loses then as it has no document to change. Implement
+// is recorded for the workflow's folder, as rpi writes nothing there when it implements without an outline. A new
 // cycle's request goes as New task would send it, in the folder the cycle gets when it goes, after a /clear.
-export async function answer(id: string, reply: Parameters<typeof answers.answer>[1] & { drafts?: string[] | undefined; comments?: string[] | undefined; rework?: Phase | undefined; cycle?: boolean | undefined }) {
+export async function answer(id: string, reply: Parameters<typeof answers.answer>[1] & { drafts?: string[] | undefined; comments?: string[] | undefined; rework?: Phase | undefined; cycle?: boolean | undefined; implements?: boolean | undefined }) {
   await answers.answer(id, reply.cycle ? await cycleReply(must(id), reply.text ?? '', reply.files) : reply);
   const s = must(id);
   const drafts = reply.drafts ?? [];
   const comments = reply.comments ?? [];
   const implemented = reply.rework === 'implement' && !!s.review.outdated.implement;
-  if (!drafts.length && !comments.length && !implemented) return;
+  const folder = reply.implements ? tasksWorkflows.of(id)?.folder : undefined;
+  if (!drafts.length && !comments.length && !implemented && !folder) return;
   let review = markSent(s.review, comments);
   if (implemented) review = keepPhase(review, 'implement');
+  if (folder) review = markImplemented(review, folder);
   sessions.update(id, { ...(drafts.length && { parked: removeParked(s.parked, drafts) }), review });
   notify();
 }

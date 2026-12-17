@@ -67,6 +67,12 @@ export function keepPhase(r: Review, phase: Phase): Review {
   return { ...r, outdated };
 }
 
+// The review with the folder recorded as one the board sent Implement for.
+export function markImplemented(r: Review, folder: string): Review {
+  const implemented = r.implemented ?? [];
+  return implemented.includes(folder) ? r : { ...r, implemented: [...implemented, folder] };
+}
+
 // The review without the marks the workflow has moved past; the same review when it has moved past none.
 export function pruneReview(r: Review, w: Workflow | null): Review {
   if (!w || !Object.keys(r.outdated).length) return r;

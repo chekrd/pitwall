@@ -98,7 +98,7 @@ export function workflows({ versionsDir = (task) => join(SESSIONS_DIR, task, 'do
     versions,
     // Answers whether any summary changed. `working` is whether the task's Claude is in a turn, which holds its
     // documents' versions back until the turn ends.
-    async refresh(tasks: { id: string; base: string; roots: string[]; working?: boolean }[]) {
+    async refresh(tasks: { id: string; base: string; roots: string[]; working?: boolean; implemented?: readonly string[] | undefined }[]) {
       let changed = false;
       const seen = new Set<string>();
       const read = new Set<string>();
@@ -107,7 +107,7 @@ export function workflows({ versionsDir = (task) => join(SESSIONS_DIR, task, 'do
       await Promise.all(tasks.map(async (t) => {
         seen.add(t.id);
         const docs: [string, string, string][] = [];
-        const next = summarize(await taskFolders(t.base, t.roots, (path, file, hash) => docs.push([path, file, hash])).catch(() => []));
+        const next = summarize(await taskFolders(t.base, t.roots, (path, file, hash) => docs.push([path, file, hash])).catch(() => []), t.implemented);
         if (next) {
           await Promise.all(docs.map(([path, file, hash]) => versions.observe(t.id, path, file, hash, at, !!t.working).catch((err) => console.warn('document version', path, err))));
           next.versions = {};
