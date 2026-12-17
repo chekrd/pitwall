@@ -406,6 +406,21 @@ export function nextSteps(w: Pick<Workflow, 'folder' | 'flow' | 'current' | 'ste
   }
 }
 
+// The phases the board carries on from by itself at the end of their turn: the research questions go on to the
+// research, and the research to the flow's usual next step, so a flow runs its first three phases unattended. The
+// questions phase counts once its research questions are written, as the request comes first.
+const AUTO_FROM: Phase[] = ['questions', 'research'];
+
+export function autoStep(w: Pick<Workflow, 'folder' | 'flow' | 'current' | 'steps' | 'outline' | 'request'>, invocation: string): NextStep | null {
+  if (!w.current || !AUTO_FROM.includes(w.current)) return null;
+  const own = w.steps.find((s) => s.phase === w.current)?.document;
+  if (!own || own === w.request) return null;
+  return nextSteps(w, invocation).find((s) => s.usual) ?? null;
+}
+
+// Each phase of a folder is carried on from once, however often its turn ends.
+export const autoKey = (w: Pick<Workflow, 'folder' | 'current'>) => `${w.folder}#${w.current}`;
+
 // A phase whose work came before an earlier document it builds on was changed. `version` is the version its document
 // was at then (null for Implement), `because` the document changed, and `earlier` the versions the documents of the
 // phases marked with it and before it were at, which tells which of them were reworked since.

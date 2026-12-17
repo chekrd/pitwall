@@ -293,6 +293,42 @@ export const workflow: Check[] = [
     },
   },
   {
+    name: 'RPI.4e the first three phases run by themselves: the end of the questions\' turn sends /clear and rpi\'s research, the end of the research\'s the flow\'s usual step, a PRD, and the end of the PRD\'s nothing more; each phase is carried on from once, and the strip follows',
+    scenario: 'workflow',
+    async run({ page, mock }) {
+      const dir = '.pitwall/artifacts/auto';
+      const typedInto = async () => ((await mock.get('/mock/typed')) as { session: string; text: string }[]).filter((t) => t.session === 's-export').map((t) => t.text.split('\n')[0]);
+      const doc = (name: string, type: string) => mock.post('/mock/document', {
+        id: 's-export', path: `${dir}/${name}`, text: `---\ntype: ${type}\nflow: prd\n---\n\n# ${type}\n\nText.\n`,
+      });
+      const turn = async () => {
+        await mock.post('/mock/patch', { id: 's-export', patch: { status: 'working', activity: { step: 'Thinking', since: Date.now() } } });
+        await mock.post('/mock/patch', { id: 's-export', patch: { status: 'idle', activity: null } });
+      };
+      await page.goto(`${mock.url}/s/s-export/overview`);
+      await doc('00-request-auto.md', 'request');
+      await turn();
+      await new Promise((done) => setTimeout(done, 1000));
+      assert.deepEqual(await typedInto(), [], 'the request alone is not the questions');
+      await doc('01-research-questions-auto.md', 'research-questions');
+      await turn();
+      await until('/clear, then the research', async () => JSON.stringify(await typedInto()) === JSON.stringify(['/clear', `/rpi:rpi research ${dir}; flow: prd`]), POSTED_MS);
+      await turn();
+      await new Promise((done) => setTimeout(done, 1000));
+      assert.equal((await typedInto()).length, 2, 'the questions are carried on from once');
+      await doc('02-research-auto.md', 'research');
+      await turn();
+      await until('/clear, then the PRD', async () => (await typedInto()).at(-1) === `/rpi:rpi make a PRD ${dir}; flow: prd`, POSTED_MS);
+      await page.until('the strip at the research', (want: string) => JSON.stringify([...document.querySelectorAll<HTMLElement>('#task-sheet [data-phase-strip] li')].map((li) => `${li.textContent}:${li.dataset.state}`)) === want,
+        JSON.stringify(['Questions:done', 'Research:current', 'PRD:next', 'Technical design:next', 'Outline:next', 'Implement:next']));
+      await doc('03-prd-auto.md', 'design-prd');
+      await turn();
+      await new Promise((done) => setTimeout(done, 1000));
+      assert.equal((await typedInto()).length, 4, 'the PRD waits for you');
+      assert.deepEqual((await stateOf(mock, 's-export')).review.advanced, [`${dir}#questions`, `${dir}#research`]);
+    },
+  },
+  {
     name: 'RPI.5 narrow: Documents lists its entries in a row over the document, with the strip above, and nothing scrolls sideways',
     scenario: 'workflow',
     narrow: true,

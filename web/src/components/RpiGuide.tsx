@@ -238,6 +238,10 @@ export function RpiGuide() {
         <ul className={styles.board}>
           <li>The phase strip shows where the task is; a phase with a document opens it in Documents.</li>
           <li>
+            The first three phases run by themselves: when the questions' turn ends, the research starts, and when the research's ends, the flow's usual next
+            step does (Implement for research only). From there each step waits for you. To change an earlier document, comment on it.
+          </li>
+          <li>
             The highlighted next step is the flow's usual one; the others are shortcuts rpi allows. Right after the research with no flow chosen, none is
             highlighted.
           </li>

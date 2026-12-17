@@ -113,11 +113,12 @@ export interface DocComment {
 }
 
 // The task's comments on its documents, the phases outdated by a change to a document before them, and the task
-// folders the board sent Implement for.
+// folders the board sent Implement for, and the phases it carried on from by itself (rpi.ts autoKey).
 export interface Review {
   comments: DocComment[];
   outdated: Outdated;
   implemented?: string[];
+  advanced?: string[];
 }
 
 // A message written for the task's Claude to send later. `armedAt` is when Send when it's my turn was switched on.

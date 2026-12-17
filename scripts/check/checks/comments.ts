@@ -303,7 +303,8 @@ export const comments: Check[] = [
       await page.goto(`${mock.url}/s/s-search-page/overview`);
       await page.until('the steps in Overview', () => !!document.querySelector('#task-sheet [data-ux-section="workflow"] [data-next-steps] button'));
       assert.deepEqual(await page.eval(steps), ['*PRD (disabled)', 'Outline (disabled)', 'Implement (disabled)'], 'Claude is at work');
-      await mock.post('/mock/patch', { id: 's-search-page', patch: { status: 'idle', activity: null } });
+      const review = { ...(await stateOf(mock, 's-search-page')).review, advanced: ['.pitwall/artifacts/search-page#research'] };
+      await mock.post('/mock/patch', { id: 's-search-page', patch: { status: 'idle', activity: null, review } });
       await page.until('enabled', () => !document.querySelector('#task-sheet [data-next-steps] button:disabled'));
       await shot('overview-next-steps');
       await page.click('#task-sheet [data-next-steps] button', 'PRD');

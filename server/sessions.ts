@@ -26,11 +26,12 @@ import { inSync, retired, sync } from './ingest.ts';
 import { pauser, RESUME_PROMPT } from './pause.ts';
 import { archivePatch } from './restart.ts';
 import { addParked, editParked, removeParked, turnEnds } from './parked.ts';
-import { addComment, archiveComment, editComment, keepPhase, markImplemented, markOutdated, markSent, type NewComment } from './review.ts';
+import { addComment, archiveComment, editComment, keepPhase, markAdvanced, markImplemented, markOutdated, markSent, type NewComment } from './review.ts';
 import type { Scheduled } from './schedule.ts';
 import { checkUploads } from './uploads.ts';
 import { tasksWorkflows } from './documents.ts';
-import { outdatedBy, RPI_NEEDS_WORKTREE, withoutHandoff, type Phase } from './rpi.ts';
+import { autoStep, outdatedBy, RPI_NEEDS_WORKTREE, stepMessage, withoutHandoff, type Phase } from './rpi.ts';
+import { phaseAdvance } from './advance.ts';
 import { cycleFolder, cycleMessage, type NewCycle } from './cycles.ts';
 
 const run = promisify(execFile);
@@ -442,6 +443,32 @@ export function sendDueDrafts() {
         if (!(err instanceof Called)) console.warn('drafts not sent at the end of the turn', due.id, err);
       })
       .finally(() => autoSending.delete(due.id));
+  }
+}
+
+const advancing = phaseAdvance();
+
+// The rpi phase a turn just finished goes on to the next by itself, as its button would send it: /clear, then rpi's
+// command. It is recorded first, so a send that fails is not tried again at the next end of the turn.
+export function advancePhases() {
+  if (inSync()) return;
+  for (const due of advancing.observe(sessions.all(), pausing.stopping(), tasksWorkflows.of)) {
+    const s = must(due.id);
+    sessions.update(due.id, { review: markAdvanced(s.review, due.key) });
+    notify();
+    const wanted = () => !pausing.stopping().includes(due.id) && !sessions.get(due.id)?.interrupted;
+    void listCommands(s.worktree)
+      .then(async (commands) => {
+        const step = autoStep(due.workflow, rpiInvocation(commands));
+        if (!step) return;
+        await answers.answer(due.id, { key: null, text: stepMessage(step), fresh: true }, true, wanted);
+        if (!step.implements) return;
+        sessions.update(due.id, { review: markImplemented(must(due.id).review, due.workflow.folder) });
+        notify();
+      })
+      .catch((err) => {
+        if (!(err instanceof Called)) console.warn('the next rpi phase was not started', due.id, err);
+      });
   }
 }
 

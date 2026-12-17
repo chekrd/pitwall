@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { BOARD_HANDOFF, byCycle, firstOutdated, laterUnderWay, nextCycleDir, nextSteps, outdatedBy, outlineProgress, parseDocument, phaseLabel, pruneOutdated, reworkStep, rpiPrompt, stepMessage, stepsOf, summarize, taskDirName, withoutHandoff, type DocumentEntry, type Flow, type TaskFolder, type Workflow } from './rpi.ts';
+import { autoKey, autoStep, BOARD_HANDOFF, byCycle, firstOutdated, laterUnderWay, nextCycleDir, nextSteps, outdatedBy, outlineProgress, parseDocument, phaseLabel, pruneOutdated, reworkStep, rpiPrompt, stepMessage, stepsOf, summarize, taskDirName, withoutHandoff, type DocumentEntry, type Flow, type TaskFolder, type Workflow } from './rpi.ts';
 
 const doc = (name: string, text: string, modifiedAt = 1000): DocumentEntry =>
   ({ path: `.pitwall/artifacts/t/${name}`, name, modifiedAt, size: text.length, ...parseDocument(name, text) });
@@ -100,6 +100,23 @@ test('Implement sent with no outline, as rpi then writes nothing, is under way w
   const folder = { path: '.pitwall/artifacts/x', name: 'x', documents: [Q, R, D], files: [] };
   assert.equal(summarize([folder], ['.pitwall/artifacts/x'])!.current, 'implement');
   assert.equal(summarize([folder], ['.pitwall/artifacts/y'])!.current, 'design-discussion', 'another folder\'s');
+});
+
+test('the research questions go on to the research and the research to the flow\'s usual step by themselves; nothing after', () => {
+  const at = (docs: DocumentEntry[]) => ({ folder: '.pitwall/artifacts/x', ...stepsOf(docs) });
+  const q = (flow: string) => doc('01-research-questions-x.md', `${fm('research-questions', `flow: ${flow}\n`)}# Q`);
+  assert.equal(autoStep(at([REQ]), '/rpi'), null, 'the request alone is not the questions');
+  assert.equal(autoStep(at([REQ, Q]), '/rpi')?.command, '/rpi research .pitwall/artifacts/x; flow: design discussion');
+  assert.equal(autoKey(at([REQ, Q])), '.pitwall/artifacts/x#questions');
+  assert.equal(autoStep(at([Q, R]), '/rpi')?.label, 'Design discussion');
+  assert.equal(autoStep(at([q('prd'), R]), '/rpi')?.label, 'PRD');
+  assert.equal(autoStep(at([q('tdd'), R]), '/rpi')?.label, 'Technical design');
+  const implement = autoStep(at([q('research-only'), R]), '/rpi');
+  assert.equal(implement?.label, 'Implement');
+  assert.equal(implement?.implements, true);
+  assert.equal(autoStep(at([R]), '/rpi'), null, 'no flow chosen, no usual step');
+  assert.equal(autoStep(at([Q, R, D]), '/rpi'), null, 'the design step waits for you');
+  assert.equal(autoStep(at([q('prd'), R, doc('03-prd-x.md', `${fm('design-prd')}# P`)]), '/rpi'), null, 'and so does a PRD');
 });
 
 test('all phases of the outline done: the workflow is done and nothing is current', () => {

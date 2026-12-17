@@ -73,6 +73,11 @@ export function markImplemented(r: Review, folder: string): Review {
   return implemented.includes(folder) ? r : { ...r, implemented: [...implemented, folder] };
 }
 
+export function markAdvanced(r: Review, key: string): Review {
+  const advanced = r.advanced ?? [];
+  return advanced.includes(key) ? r : { ...r, advanced: [...advanced, key] };
+}
+
 // The review without the marks the workflow has moved past; the same review when it has moved past none.
 export function pruneReview(r: Review, w: Workflow | null): Review {
   if (!w || !Object.keys(r.outdated).length) return r;

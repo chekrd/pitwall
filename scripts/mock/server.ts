@@ -38,9 +38,10 @@ import { SESSIONS_DIR } from '../../server/config.ts';
 import { regenerating, regenerationPrompt } from '../../server/regenerate.ts';
 import { REGENERATED_MODEL } from './architectureModels.ts';
 import { documentFile, taskFolders, workflows } from '../../server/documents.ts';
-import { contentType, outdatedBy, RPI_DIR, RPI_NEEDS_WORKTREE, rpiPrompt, taskDirName, withoutHandoff } from '../../server/rpi.ts';
+import { autoStep, contentType, outdatedBy, RPI_DIR, RPI_NEEDS_WORKTREE, rpiPrompt, stepMessage, taskDirName, withoutHandoff } from '../../server/rpi.ts';
+import { phaseAdvance } from '../../server/advance.ts';
 import { cycleFolder, cycleMessage } from '../../server/cycles.ts';
-import { addComment, archiveComment, editComment, keepPhase, markImplemented, markOutdated, markSent, pruneReview } from '../../server/review.ts';
+import { addComment, archiveComment, editComment, keepPhase, markAdvanced, markImplemented, markOutdated, markSent, pruneReview } from '../../server/review.ts';
 import { htmlText } from '../../server/htmlText.ts';
 import { knowsCommand, rpiInvocation } from '../../server/slash.ts';
 import { nextUsage } from '../../server/usage.ts';
@@ -286,6 +287,7 @@ function push() {
     pushing = false;
     pausing.step(state.sessions);
     sendDueDrafts();
+    advancePhases();
     asides.sweep(state.sessions);
     const message = JSON.stringify(args.legacy ? snapshot() : { ...snapshot(), uiEntry: announced ?? ui.settled() } satisfies Snapshot);
     for (const ws of clients) ws.send(message);
@@ -309,6 +311,7 @@ function load(name: string) {
   announced = null;
   pausing.cancel();
   ends = turnEnds();
+  advancing = phaseAdvance();
   drift = [];
   ghosttyRefuses = false;
   terminalNotices = [];
@@ -496,6 +499,26 @@ function sendDueDrafts() {
         if (s) update(s.id, { parked: removeParked(s.parked, due.ids) });
       })
       .catch((err) => console.warn('drafts not sent at the end of the turn', due.id, err));
+  }
+}
+
+// As the server's: the rpi phase a turn just finished goes on to the next by itself.
+let advancing = phaseAdvance();
+
+function advancePhases() {
+  if (args.legacy) return;
+  for (const due of advancing.observe(state.sessions, pausing.stopping(), (id) => docs.of(id))) {
+    const s = find(due.id)!;
+    update(s.id, { review: markAdvanced(s.review, due.key) });
+    const step = autoStep(due.workflow, rpiInvocation(commandsIn(s.worktree)));
+    if (!step) continue;
+    const scenario = state;
+    answers.answer(due.id, { key: null, text: stepMessage(step), fresh: true })
+      .then(() => {
+        const now = scenario === state ? find(due.id) : undefined;
+        if (now && step.implements) update(now.id, { review: markImplemented(now.review, due.workflow.folder) });
+      })
+      .catch((err) => console.warn('the next rpi phase was not started', due.id, err));
   }
 }
 
