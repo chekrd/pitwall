@@ -6,6 +6,33 @@ import { logged, matches, openFromWall, openNewTask, pastePng, pickRepo, pillAt,
 
 export const newTask: Check[] = [
   {
+    name: 'P4.10.models New task and Bug report read what each model comes to again at every opening, so a version that ran since shows without a reload',
+    async run({ page, mock }) {
+      const shows = (dialog: string, name: string) => page.until(`${dialog} shows ${name}`, (sel: string, want: string) =>
+        !!document.querySelector(`${sel}[open]`) && document.querySelector(`${sel} select option`)?.textContent === want, dialog, name);
+      const close = async (dialog: string) => {
+        await page.key('Escape');
+        await page.until(`${dialog} to close`, (sel: string) => !document.querySelector(`${sel}[open]`), dialog);
+      };
+      const openBugReport = () => page.key('b');
+      await page.goto(`${mock.url}/`);
+      await page.until('the tiles', tiles);
+      await openNewTask(page);
+      await shows('#new-task', 'Opus 5.5');
+      await close('#new-task');
+      await openBugReport();
+      await shows('#bug-report', 'Opus 5.5');
+      await close('#bug-report');
+      await mock.post('/mock/models', { '': 'claude-opus-5-6', opus: 'claude-opus-5-6' });
+      await openBugReport();
+      await shows('#bug-report', 'Opus 5.6');
+      await close('#bug-report');
+      await mock.post('/mock/models', { '': 'claude-opus-5-7', opus: 'claude-opus-5-7' });
+      await openNewTask(page);
+      await shows('#new-task', 'Opus 5.7');
+    },
+  },
+  {
     name: 'P4.10 New task opened on the Wall: a space typed in the name or branch becomes a hyphen; Model and Effort name what Claude Code would pick by itself; Enter in the prompt creates from the prompt, repository and name and opens the new sheet; a refused name shows inline and keeps the fields; the model and effort picked go with it and show on its Overview; Current checkout hides Branch and Worktree path, starts on the repository\'s default branch and lists the server\'s branches by name in a list under the field, with the hint',
     expectedErrors: [/status of 400/],
     async run({ page, mock, shot }) {

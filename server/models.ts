@@ -7,6 +7,10 @@ import { DATA_DIR } from './config.ts';
 export const ALIASES = ['fable', 'opus', 'sonnet', 'haiku'];
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 
+// Below 0 when a is the older version. The date an id may end in is no part of its version: claude-opus-4-20250514 is Opus 4.
+const undated = (model: string) => model.replace(/-\d{8}$/, '');
+const byVersion = (a: string, b: string) => undated(a).localeCompare(undated(b), 'en', { numeric: true });
+
 export interface Settings {
   model?: string;
   effortLevel?: string;
@@ -36,13 +40,13 @@ const loadRan = (): Ran => {
   return ran;
 };
 
-// The models a claude -p run reports using, kept per family from when each was first seen.
+// The newest model of each family that claude -p runs report using, from when it was first seen.
 export function noteRan(models: string[], at = Date.now()) {
   const known = loadRan();
   let changed = false;
   for (const model of models) {
     const family = /^claude-([a-z]+)-/.exec(model)?.[1];
-    if (!family || known[family]?.model === model) continue;
+    if (!family || (known[family] && byVersion(model, known[family].model) <= 0)) continue;
     known[family] = { model, updatedAt: at };
     changed = true;
   }
@@ -68,12 +72,13 @@ const bare = (model: string) => model.replace(LONG, '');
 
 // What a model name and the effort for it come to, from the settings and, for an alias or what the settings leave
 // open, from the sessions seen running (newest first): Claude Code resolves aliases itself and does not say to what.
+// An alias is the newest version seen, as a session started on an older one keeps running it.
 export function resolver(settings: Settings, seen: Seen[]) {
   const ids = seen.flatMap((s) => (s.model ? [bare(s.model)] : []));
   const real = (name: string) => {
     const base = bare(name);
     if (!ALIASES.includes(base)) return name;
-    const id = ids.find((m) => m.startsWith(`claude-${base}-`));
+    const id = ids.filter((m) => m.startsWith(`claude-${base}-`)).toSorted(byVersion).at(-1);
     return id ? `${id}${name.endsWith(LONG) ? LONG : ''}` : name;
   };
   const picked = seen.find((s) => s.model && !s.headless)?.model;

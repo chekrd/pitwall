@@ -324,6 +324,7 @@ function load(name: string) {
   regenerateHold?.release('the mock loaded another scenario meanwhile');
   regenerateHold = null;
   state = make(Date.now());
+  modelChoices = usualModels();
   // A version folder of an earlier load is left to the HOME's removal, as a read of that load may still be writing it.
   docs = storeOf();
   architecture = architectures();
@@ -790,10 +791,11 @@ function branches(repo: RepoView) {
   }));
 }
 
-const MODELS: { models: Record<string, string>; efforts: Record<string, string | null> } = {
+const usualModels = (): { models: Record<string, string>; efforts: Record<string, string | null> } => ({
   models: { '': 'claude-opus-5-5[1m]', fable: 'claude-fable-5-1', opus: 'claude-opus-5-5', sonnet: 'claude-sonnet-5-5', haiku: 'claude-haiku-5-5' },
   efforts: { '': 'medium', fable: 'high', opus: 'medium', sonnet: 'high', haiku: null },
-};
+});
+let modelChoices = usualModels();
 
 function startSession(repoId: number | null, worktree: string, o: { id?: string; title?: string | null; prompt?: string | null; model?: string; effort?: string | undefined; scheduled?: Scheduled | undefined }) {
   const now = Date.now();
@@ -963,7 +965,7 @@ api('DELETE /api/repos/:id', ({ params }) => {
 api('GET /api/repos/:id/branches', ({ params }) => branches(mustRepo(Number(params[0]))));
 api('GET /api/repos/:id/models', ({ params }) => {
   mustRepo(Number(params[0]));
-  return MODELS;
+  return modelChoices;
 });
 // As the server's startAfter: the task is up at once and Claude starts when `prepare` is done; while the start is held,
 // it shows its first step until /mock/start-release.
@@ -990,8 +992,8 @@ function startAfter(sessionId: string, request: Starting['request'], step: strin
 
 // As the server's startTask: what New task posts, and what a schedule starts when due.
 function startTask(req: TaskRequest & { name: string; scheduled?: Scheduled }) {
-  const model = MODELS.models[req.model ?? ''] ?? req.model;
-  const effort = req.effort || MODELS.efforts[req.model ?? ''] || undefined;
+  const model = modelChoices.models[req.model ?? ''] ?? req.model;
+  const effort = req.effort || modelChoices.efforts[req.model ?? ''] || undefined;
   const name = (req.name ?? '').trim();
   const text = taskPrompt(req.prompt ?? '', checkUploads(req.files));
   if (req.kind === 'standalone') {
@@ -1044,10 +1046,10 @@ api('POST /api/worktrees', ({ body: { branch = '', path = '', prompt = '', model
   startTask({ kind: 'repo', ...body, branch, path, prompt, model, effort, existingBranch }));
 api('GET /api/folders/models', ({ url }) => {
   if (!folders().some((f) => f.path === url.searchParams.get('path'))) throw new Error('unknown folder');
-  return MODELS;
+  return modelChoices;
 });
 api('POST /api/folder-tasks', ({ body: { prompt = '', model = '', effort = '', ...body } }) => startTask({ kind: 'folder', ...body, prompt, model, effort }));
-api('GET /api/standalone/models', () => MODELS);
+api('GET /api/standalone/models', () => modelChoices);
 api('POST /api/standalone-tasks', ({ body: { prompt = '', model = '', effort = '', ...body } }) => startTask({ kind: 'standalone', ...body, prompt, model, effort }));
 
 // The server's scheduler over the mock's tasks; /mock/schedules/step runs a step as if the clock read `at`.
@@ -1432,6 +1434,11 @@ route('POST', '/mock/found-clone', ({ body }) => {
   state.repos.push({ ...repo, id: Math.max(0, ...state.repos.map((r) => r.id)) + 1, path, defaultWorktreeRoot: worktreeRootOf(path) });
   push();
   return { path };
+});
+// A model alias comes to another version from now on, as after a Claude Code update, until a scenario load.
+route('POST', '/mock/models', ({ body }) => {
+  Object.assign(modelChoices.models, body);
+  return NONE;
 });
 route('POST', '/mock/fail', ({ body }) => {
   failNext = { error: String(body.error ?? 'mock failure'), ...(body.code && { code: String(body.code) }) };

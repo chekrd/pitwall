@@ -12,7 +12,7 @@ interface Models {
 
 export type ModelsUrl = `/api/repos/${number}/models` | `/api/folders/models?path=${string}` | '/api/standalone/models';
 
-// Read once per target and kept, as both New task and Bug report pick for their own target at the same time.
+// Kept per target, as both New task and Bug report pick for their own target at the same time.
 let models: ReadonlyMap<string, Models> = new Map();
 const reading = new Set<string>();
 const subscribers = new Set<() => void>();
@@ -24,9 +24,9 @@ const subscribe = (fn: () => void) => {
 
 // `key` is the target's: what a model resolves to depends on the settings of the folder Claude starts in.
 function readModels(key: string, url: ModelsUrl) {
-  if (reading.has(key) || models.has(key)) return;
+  if (reading.has(key)) return;
   reading.add(key);
-  void api('GET', url).catch(() => ({ models: {}, efforts: {} })).then((read) => {
+  void api('GET', url).catch(() => models.get(key) ?? { models: {}, efforts: {} }).then((read) => {
     reading.delete(key);
     models = new Map(models).set(key, read);
     for (const fn of subscribers) fn();
@@ -79,11 +79,12 @@ export function useStoredPick(key: string) {
   return [picked, pick] as const;
 }
 
-export function useModelChoices(key: string, url: ModelsUrl | null) {
+// Reads them again when `opening` changes, as a new version of a model may have run since.
+export function useModelChoices(key: string, url: ModelsUrl | null, opening = 0) {
   const known = useSyncExternalStore(subscribe, () => models);
   useEffect(() => {
     if (url) readModels(key, url);
-  }, [key]);
+  }, [key, opening]);
   return known.get(key) ?? null;
 }
 

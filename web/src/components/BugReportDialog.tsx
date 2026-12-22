@@ -27,11 +27,12 @@ export function BugReportDialog() {
   const dialog = useRef<HTMLDialogElement>(null);
   const [comment, setComment] = useState('');
   const [refer, setRefer] = useState(false);
+  const [opening, setOpening] = useState(0);
   const { sheet } = useRoute();
   const task = sessions.find((s) => s.id === sheet?.id) ?? null;
   const [{ model, effort }, choose] = useStoredPick('pitwall:bug-report-choices');
   const repo = pitwallRepo(repos, pitwall);
-  const choices = useModelChoices(repo ? `repo:${repo.id}` : 'repo:none', repo ? `/api/repos/${repo.id}/models` : null);
+  const choices = useModelChoices(repo ? `repo:${repo.id}` : 'repo:none', repo ? `/api/repos/${repo.id}/models` : null, opening);
 
   const file = () => {
     const at = taken ?? snapshot();
@@ -45,7 +46,7 @@ export function BugReportDialog() {
   };
 
   return (
-    <dialog id={DIALOG} ref={dialog} closedby="any" aria-labelledby="bug-report-title" className={styles.dialog} onCancel={keepUnderLayer} onClose={() => setRefer(false)}>
+    <dialog id={DIALOG} ref={dialog} closedby="any" aria-labelledby="bug-report-title" className={styles.dialog} onCancel={keepUnderLayer} onClose={() => setRefer(false)} onToggle={(e) => e.newState === 'open' && setOpening((n) => n + 1)}>
       <form
         className={styles.form}
         onSubmit={(e) => {

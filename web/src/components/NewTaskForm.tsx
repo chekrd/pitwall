@@ -433,7 +433,7 @@ function NewTaskForm({ repos, done }: { repos: RepoView[]; done?: () => void }) 
   useEffect(() => {
     if (fields.existing && !fields.branch.trim()) edit({ branch: defaultBranch(repo) });
   }, [repo.id, opening]);
-  const choices = useModelChoices(target.key, standalone ? '/api/standalone/models' : pickedFolder ? `/api/folders/models?path=${encodeURIComponent(pickedFolder.path)}` : `/api/repos/${repo.id}/models`);
+  const choices = useModelChoices(target.key, standalone ? '/api/standalone/models' : pickedFolder ? `/api/folders/models?path=${encodeURIComponent(pickedFolder.path)}` : `/api/repos/${repo.id}/models`, opening);
   const existing = f.existing && !ownFolder;
   const model = modelOf(f, choices);
 
